@@ -123,34 +123,37 @@ bool readCnmtFromContentStorage(
         return false;
     }
 
+    char dirPath[FS_MAX_PATH]{};
+    std::snprintf(dirPath, sizeof(dirPath), "/");
+
     FsDir dir{};
-    rc = fsFsOpenDirectory(&cnmtFs, "/", FsDirOpenMode_ReadFiles, &dir);
+    rc = fsFsOpenDirectory(&cnmtFs, dirPath, FsDirOpenMode_ReadFiles, &dir);
     if (R_FAILED(rc)) {
         fsFsClose(&cnmtFs);
         errOut = "fsFsOpenDirectory(cnmt) failed: " + hexResult(rc);
         return false;
     }
 
-    std::string cnmtFileName;
+    char cnmtPath[FS_MAX_PATH]{};
     FsDirectoryEntry dirEntry{};
     s64 entriesRead = 0;
     while (R_SUCCEEDED(fsDirRead(&dir, &entriesRead, 1, &dirEntry)) && entriesRead > 0) {
         std::string name(dirEntry.name);
         if (endsWith(toLower(name), ".cnmt")) {
-            cnmtFileName = "/" + name;
+            std::snprintf(cnmtPath, sizeof(cnmtPath), "/%s", dirEntry.name);
             break;
         }
     }
     fsDirClose(&dir);
 
-    if (cnmtFileName.empty()) {
+    if (cnmtPath[0] == '\0') {
         fsFsClose(&cnmtFs);
         errOut = "No .cnmt file found inside meta NCA";
         return false;
     }
 
     FsFile file{};
-    rc = fsFsOpenFile(&cnmtFs, cnmtFileName.c_str(), FsOpenMode_Read, &file);
+    rc = fsFsOpenFile(&cnmtFs, cnmtPath, FsOpenMode_Read, &file);
     if (R_FAILED(rc)) {
         fsFsClose(&cnmtFs);
         errOut = "fsFsOpenFile(.cnmt) failed: " + hexResult(rc);
