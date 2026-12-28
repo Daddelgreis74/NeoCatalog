@@ -1,0 +1,23 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+struct AppConfig {
+    std::string serverUrl = "http://192.168.178.100:3000";
+    std::string downloadDir = "sdmc:/switch/Gamestore/downloads";
+    std::string language = "de"; // "de" or "en"
+    bool verifySsl = false;
+};
+
+constexpr const char* APP_BASE_DIR = "sdmc:/switch/Gamestore";
+constexpr const char* APP_CACHE_DIR = "sdmc:/switch/Gamestore/cache";
+constexpr const char* APP_CONFIG_PATH = "sdmc:/switch/Gamestore/config.json";
+
+bool ensureDirRecursive(const std::string& path);
+std::string sanitizeFileName(const std::string& name);
+std::string normalizeServerUrl(const std::string& url);
+bool loadConfig(AppConfig& out);
+bool saveConfig(const AppConfig& cfg);
+std::string formatBytes(uint64_t bytes);
+void clearCoverCache();

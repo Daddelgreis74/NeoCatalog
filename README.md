@@ -1,0 +1,67 @@
+# Gamestore.nro
+
+Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für deinen selbstgehosteten [**switch-game-catalog**](https://github.com/Daddelgreis74/switch-game-catalog) Server.
+
+---
+
+## Features
+
+- **Modernes Dark-UI (SDL2, 1280×720):** Cover-Grid (4×2 pro Seite) mit lila Akzenten, flüssiger Navigation und Switch-Systemschrift.
+- **Katalog-Browsing & Suche:** Suche über die native Switch-Bildschirmtastatur (`Y`), Kategorie-Filter (`X`), Sortierung (`ZR`: Neueste / Titel / Größe / Bewertung) und Seitenwechsel (`L` / `R`).
+- **Spieldetails & Direkte SD-Downloads:** Zeigt Metadaten, Beschreibung, Base/Update/DLC-Dateien und lädt ausgewählte Dateien direkt über `/api/download/<dbKey>` auf die SD-Karte herunter – mit Live-Fortschrittsbalken, MB/s-Anzeige und Abbruchmöglichkeit (`B`).
+- **Persistente Einstellungen (`-`):** Server-URL, Download-Ordner, Sprache (`DE` / `EN`), SSL-Prüfung, Verbindungstest und Cover-Cache-Verwaltung direkt in der App konfigurierbar.
+
+---
+
+## Installation auf der Switch
+
+1. Lade `Gamestore.nro` aus den [GitHub Releases](../../releases) (oder aus den GitHub Actions Artifacts) herunter.
+2. Kopiere die Datei auf deine Switch-SD-Karte nach:
+   ```text
+   sdmc:/switch/Gamestore/Gamestore.nro
+   ```
+3. Starte den **Homebrew Launcher** und öffne **Gamestore**.
+4. Drücke `-` (Minus), um deine **Server-URL** einzutragen (z. B. `http://192.168.178.100:3000`), teste die Verbindung und speichere.
+
+---
+
+## Steuerung
+
+| Taste | Katalog | Detailansicht | Einstellungen |
+| :--- | :--- | :--- | :--- |
+| **Steuerkreuz / Stick** | Spiel auswählen | Datei auswählen | Option auswählen |
+| **A** | Spieldetails öffnen | Ausgewählte Datei herunterladen | Bearbeiten / Ausführen |
+| **B** | — | Zurück zum Katalog | Abbrechen / Zurück |
+| **Y** | Suche (Switch-Tastatur) | — | — |
+| **X** | Kategorie-Filter | — | — |
+| **L / R** | Vorherige / Nächste Seite | — | — |
+| **ZR** | Sortierung wechseln | — | — |
+| **ZL** | Filter zurücksetzen / Neu laden | — | — |
+| **- (Minus)** | Einstellungen öffnen | — | — |
+| **+ (Plus)** | App beenden | App beenden | App beenden |
+
+---
+
+## Konfiguration (`sdmc:/switch/Gamestore/config.json`)
+
+Beim ersten Start wird automatisch eine Konfigurationsdatei angelegt:
+
+```json
+{
+  "serverUrl": "http://192.168.178.100:3000",
+  "downloadDir": "sdmc:/switch/Gamestore/downloads",
+  "language": "de",
+  "verifySsl": false
+}
+```
+
+> **Hinweis zu FAT32-SD-Karten:** Auf FAT32-formatierten SD-Karten gilt ein 4-GB-Dateilimit. Größere Dateien (> 4 GB) erfordern eine exFAT-SD-Karte oder gesplittete Dateien auf dem Server.
+
+---
+
+## Build via GitHub Actions
+
+Das Repository baut `Gamestore.nro` automatisch in der Cloud über [`.github/workflows/build-nro.yml`](.github/workflows/build-nro.yml) im offiziellen `devkitpro/devkita64:latest`-Container:
+
+- **Bei jedem Push/PR auf `main`/`master`:** Baut `Gamestore.nro` und lädt es als Workflow-Artifact hoch.
+- **Bei einem Release-Tag (`v*`, z. B. `v1.0.0`):** Veröffentlicht automatisch ein GitHub Release mit `Gamestore.nro` als Download.

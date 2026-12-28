@@ -1,0 +1,55 @@
+name: Build Gamestore.nro
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-nro:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Switch portlibs
+        run: |
+          dkp-pacman -Syu --noconfirm \
+            switch-sdl2 \
+            switch-sdl2_image \
+            switch-sdl2_ttf \
+            switch-curl \
+            switch-jansson
+
+      - name: Build Gamestore.nro
+        run: |
+          make -j$(nproc)
+          test -f Gamestore.nro
+          ls -lh Gamestore.nro
+
+      - name: Upload Gamestore.nro artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gamestore-nro
+          path: Gamestore.nro
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Gamestore.nro
+          generate_release_notes: true

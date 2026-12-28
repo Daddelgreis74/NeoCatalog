@@ -1,0 +1,57 @@
+#include "config.hpp"
+#include "ui.hpp"
+
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
+#include <curl/curl.h>
+#include <switch.h>
+
+int main(int argc, char* argv[]) {
+    (void)argc;
+    (void)argv;
+
+    socketInitializeDefault();
+    plInitialize(PlServiceType_User);
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+
+    if (SDL_Init(SDL_INIT_VIDEO) == 0) {
+        IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG | IMG_INIT_WEBP);
+        TTF_Init();
+
+        SDL_Window* window = SDL_CreateWindow(
+            "Gamestore",
+            SDL_WINDOWPOS_CENTERED,
+            SDL_WINDOWPOS_CENTERED,
+            1280,
+            720,
+            SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN
+        );
+        SDL_Renderer* renderer = window
+            ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC)
+            : nullptr;
+
+        if (renderer) {
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            AppConfig cfg;
+            loadConfig(cfg);
+
+            AppUI ui(renderer, cfg);
+            if (ui.initFonts()) {
+                ui.run();
+            }
+        }
+
+        if (renderer) SDL_DestroyRenderer(renderer);
+        if (window) SDL_DestroyWindow(window);
+
+        TTF_Quit();
+        IMG_Quit();
+        SDL_Quit();
+    }
+
+    curl_global_cleanup();
+    plExit();
+    socketExit();
+    return 0;
+}

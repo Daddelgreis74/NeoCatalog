@@ -1,0 +1,16 @@
+# Build artifacts
+build/
+*.elf
+*.nro
+*.nacp
+*.nso
+*.map
+*.d
+*.o
+*.a
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
