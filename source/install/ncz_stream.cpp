@@ -14,8 +14,8 @@ constexpr uint64_t NCA_HEADER_SIZE = 0x4000;
 struct NczSection {
     uint64_t offset;
     uint64_t size;
-    uint8_t cryptoType;
-    uint8_t padding1[7];
+    uint64_t cryptoType;
+    uint64_t padding1;
     uint8_t cryptoKey[16];
     uint8_t cryptoCounter[16];
 };
