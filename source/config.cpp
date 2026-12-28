@@ -71,6 +71,18 @@ std::string normalizeServerUrl(const std::string& url) {
     while (s.size() > 8 && s.back() == '/') {
         s.pop_back();
     }
+
+    // Strip browser SPA language/API suffixes if user pasted e.g. http://host:30480/de
+    size_t schemeEnd = s.find("://");
+    size_t pathStart = (schemeEnd != std::string::npos) ? s.find('/', schemeEnd + 3) : std::string::npos;
+    if (pathStart != std::string::npos) {
+        std::string path = s.substr(pathStart);
+        if (path == "/de" || path == "/en" ||
+            path.rfind("/de/", 0) == 0 || path.rfind("/en/", 0) == 0 ||
+            path.rfind("/api/", 0) == 0 || path == "/api") {
+            s = s.substr(0, pathStart);
+        }
+    }
     return s;
 }
 
