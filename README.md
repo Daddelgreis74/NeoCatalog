@@ -1,6 +1,22 @@
+<p align="center">
+  <img src="icon.jpg" alt="Switch-Game-Katalog Icon" width="140" />
+</p>
+
 # Switch-Game-Katalog
 
 Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`SwitchGameKatalog.nro`) für deinen selbstgehosteten [**switch-game-catalog**](https://github.com/Daddelgreis74/switch-game-catalog) Server.
+
+---
+
+## Vorschau / Screenshots
+
+| Katalog-Grid & `INSTALLIERT`-Badges | Direkte Titel-Installation (`.nsp` / `.nsz` / `.xci`) |
+| :---: | :---: |
+| ![Katalog-Ansicht](docs/preview-catalog.png) | ![Installations-Fortschritt](docs/preview-detail.png) |
+
+| Einstellungen & Self-Updater (`v2.1.1`) |
+| :---: |
+| ![Einstellungen](docs/preview-settings.png) |
 
 ---
 
