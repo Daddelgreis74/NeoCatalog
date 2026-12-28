@@ -128,11 +128,39 @@ std::vector<NcmContentMetaKey> nsExtGetInstalledMetasForApp(u64 baseTitleId) {
 }
 
 Result nsExtDeleteApplicationCompletely(u64 titleId) {
-    return serviceDispatchIn(
-        getAppMan(),
-        5,
-        titleId
-    );
+    u32 count = 0;
+    if (R_SUCCEEDED(nsExtCountApplicationContentMeta(titleId, &count)) && count > 0 && count <= 512) {
+        std::vector<ContentStorageRecord> records(count);
+        u32 readCount = 0;
+        if (R_SUCCEEDED(nsExtListApplicationRecordContentMeta(0, titleId, records.data(), records.size() * sizeof(ContentStorageRecord), &readCount))) {
+            for (u32 i = 0; i < readCount; ++i) {
+                NcmStorageId sid = static_cast<NcmStorageId>(records[i].storage_id);
+                if (sid != NcmStorageId_SdCard && sid != NcmStorageId_BuiltInUser) {
+                    continue;
+                }
+
+                NcmContentMetaDatabase metaDb{};
+                NcmContentStorage storage{};
+                if (R_SUCCEEDED(ncmOpenContentMetaDatabase(&metaDb, sid))) {
+                    if (R_SUCCEEDED(ncmOpenContentStorage(&storage, sid))) {
+                        std::vector<NcmContentInfo> infos(64);
+                        s32 written = 0;
+                        if (R_SUCCEEDED(ncmContentMetaDatabaseListContentInfo(&metaDb, &written, infos.data(), static_cast<s32>(infos.size()), &records[i].meta_record, 0)) && written > 0) {
+                            for (s32 j = 0; j < written; ++j) {
+                                ncmContentStorageDelete(&storage, &infos[j].content_id);
+                            }
+                        }
+                        ncmContentStorageClose(&storage);
+                    }
+                    ncmContentMetaDatabaseRemove(&metaDb, &records[i].meta_record);
+                    ncmContentMetaDatabaseCommit(&metaDb);
+                    ncmContentMetaDatabaseClose(&metaDb);
+                }
+            }
+        }
+    }
+
+    return nsExtDeleteApplicationRecord(titleId);
 }
 
 Result nsExtGetApplicationOccupiedSize(u64 titleId, u64* totalBytesOut) {
