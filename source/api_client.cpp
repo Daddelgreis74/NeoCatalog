@@ -621,7 +621,7 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, ua.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/repos/Daddelgreis74/Gamestore-nro/releases/latest");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/repos/Daddelgreis74/Switch-Game-Katalog/releases/latest");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToStringCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
