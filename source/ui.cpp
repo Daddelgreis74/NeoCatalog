@@ -256,7 +256,6 @@ void AppUI::openFileManager(const std::string& path) {
     fmShowActions_ = false;
     fmStatusMsg_.clear();
     loadFileManagerDir(path);
-    loadInstalledTitlesForFm();
     screen_ = Screen::FileManager;
 }
 

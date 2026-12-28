@@ -164,32 +164,42 @@ Result nsExtDeleteApplicationCompletely(u64 titleId) {
 }
 
 Result nsExtGetApplicationOccupiedSize(u64 titleId, u64* totalBytesOut) {
-    struct NsOccupiedSize {
-        struct {
-            u8 storageId;
-            u8 pad[7];
-            u64 appSize;
-            u64 patchSize;
-            u64 aocSize;
-        } entries[4];
-    };
-    static_assert(sizeof(NsOccupiedSize) == 128, "NsOccupiedSize must be 128 bytes");
+    if (totalBytesOut) *totalBytesOut = 0;
 
-    NsOccupiedSize outSize{};
-    Result rc = serviceDispatchInOut(
-        getAppMan(),
-        26,
-        titleId,
-        outSize
-    );
-    if (R_SUCCEEDED(rc) && totalBytesOut) {
-        u64 sum = 0;
-        for (int i = 0; i < 4; ++i) {
-            sum += outSize.entries[i].appSize + outSize.entries[i].patchSize + outSize.entries[i].aocSize;
-        }
-        *totalBytesOut = sum;
+    u32 count = 0;
+    Result rc = nsExtCountApplicationContentMeta(titleId, &count);
+    if (R_FAILED(rc) || count == 0 || count > 512) {
+        return rc;
     }
-    return rc;
+
+    std::vector<ContentStorageRecord> records(count);
+    u32 readCount = 0;
+    rc = nsExtListApplicationRecordContentMeta(0, titleId, records.data(), records.size() * sizeof(ContentStorageRecord), &readCount);
+    if (R_FAILED(rc)) return rc;
+
+    u64 sum = 0;
+    for (u32 i = 0; i < readCount; ++i) {
+        NcmStorageId sid = static_cast<NcmStorageId>(records[i].storage_id);
+        if (sid != NcmStorageId_SdCard && sid != NcmStorageId_BuiltInUser) {
+            continue;
+        }
+        NcmContentMetaDatabase metaDb{};
+        if (R_SUCCEEDED(ncmOpenContentMetaDatabase(&metaDb, sid))) {
+            std::vector<NcmContentInfo> infos(64);
+            s32 written = 0;
+            if (R_SUCCEEDED(ncmContentMetaDatabaseListContentInfo(&metaDb, &written, infos.data(), static_cast<s32>(infos.size()), &records[i].meta_record, 0)) && written > 0) {
+                for (s32 j = 0; j < written; ++j) {
+                    u64 csz = 0;
+                    ncmContentInfoSizeToU64(&infos[j], &csz);
+                    sum += csz;
+                }
+            }
+            ncmContentMetaDatabaseClose(&metaDb);
+        }
+    }
+
+    if (totalBytesOut) *totalBytesOut = sum;
+    return 0;
 }
 
 std::vector<InstalledTitleInfo> nsExtListInstalledTitles() {
