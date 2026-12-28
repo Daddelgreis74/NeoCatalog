@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "api_client.hpp"
+#include "install/installer.hpp"
 
 #include <SDL2/SDL_image.h>
 #include <algorithm>
@@ -196,6 +197,7 @@ void AppUI::startDownload(const GameFile& file) {
     }
 
     isSelfUpdateDownload_ = false;
+    isTitleInstall_ = false;
     showDownloadModal_ = true;
     AppConfig cfgCopy = cfg_;
     std::string dbKeyCopy = file.dbKey;
@@ -203,6 +205,41 @@ void AppUI::startDownload(const GameFile& file) {
 
     downloadThread_ = std::thread([this, cfgCopy, dbKeyCopy, fileNameCopy]() {
         ApiClient::downloadGameFile(cfgCopy, dbKeyCopy, fileNameCopy, downloadState_, downloadCancel_);
+    });
+}
+
+void AppUI::startInstall(const GameFile& file) {
+    joinDownloadThread();
+    downloadCancel_.store(false);
+
+    NcmStorageId storageId = (cfg_.installTarget == "nand")
+        ? NcmStorageId_BuiltInUser
+        : NcmStorageId_SdCard;
+
+    {
+        std::lock_guard<std::mutex> lock(downloadState_.mutex);
+        downloadState_.active = true;
+        downloadState_.finished = false;
+        downloadState_.success = false;
+        downloadState_.cancelled = false;
+        downloadState_.fileName = file.fileName;
+        downloadState_.destPath = (storageId == NcmStorageId_BuiltInUser) ? "NAND" : "SD-Karte";
+        downloadState_.downloadedBytes = 0;
+        downloadState_.totalBytes = file.fileSize;
+        downloadState_.speedBytesPerSec = 0.0;
+        downloadState_.errorMessage.clear();
+    }
+
+    isSelfUpdateDownload_ = false;
+    isTitleInstall_ = true;
+    showDownloadModal_ = true;
+
+    AppConfig cfgCopy = cfg_;
+    std::string dbKeyCopy = file.dbKey;
+    std::string fileNameCopy = file.fileName;
+
+    downloadThread_ = std::thread([this, cfgCopy, dbKeyCopy, fileNameCopy, storageId]() {
+        TitleInstaller::installFromUrl(cfgCopy, dbKeyCopy, fileNameCopy, storageId, downloadState_, downloadCancel_);
     });
 }
 
@@ -225,6 +262,7 @@ void AppUI::startSelfUpdate() {
     }
 
     isSelfUpdateDownload_ = true;
+    isTitleInstall_ = false;
     showUpdateModal_ = false;
     showDownloadModal_ = true;
 
@@ -519,13 +557,29 @@ void AppUI::handleDetailInput(u64 kDown, u64 dirPress) {
             if (selectedFileIdx_ > 0) selectedFileIdx_--;
         }
         if (kDown & HidNpadButton_A) {
+            const auto& f = details_.files[selectedFileIdx_];
+            std::string lowerFn = f.fileName;
+            for (char& c : lowerFn) {
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            }
+            bool canInstall = (lowerFn.size() >= 4) &&
+                (lowerFn.compare(lowerFn.size() - 4, 4, ".nsp") == 0 ||
+                 lowerFn.compare(lowerFn.size() - 4, 4, ".nsz") == 0 ||
+                 lowerFn.compare(lowerFn.size() - 4, 4, ".xci") == 0);
+
+            if (canInstall && cfg_.installTarget != "download") {
+                startInstall(f);
+            } else {
+                startDownload(f);
+            }
+        } else if (kDown & HidNpadButton_Y) {
             startDownload(details_.files[selectedFileIdx_]);
         }
     }
 }
 
 void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
-    constexpr int NUM_ROWS = 8;
+    constexpr int NUM_ROWS = 9;
     if (dirPress & HidNpadButton_AnyDown) {
         selectedSetting_ = (selectedSetting_ + 1) % NUM_ROWS;
     } else if (dirPress & HidNpadButton_AnyUp) {
@@ -547,20 +601,25 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 }
                 break;
             }
-            case 1: {
+            case 1:
+                if (editCfg_.installTarget == "sd") editCfg_.installTarget = "nand";
+                else if (editCfg_.installTarget == "nand") editCfg_.installTarget = "download";
+                else editCfg_.installTarget = "sd";
+                break;
+            case 2: {
                 std::string dir;
                 if (showKeyboard(tr("Download-Ordner", "Download Directory"), editCfg_.downloadDir, dir, 256)) {
                     if (!dir.empty()) editCfg_.downloadDir = dir;
                 }
                 break;
             }
-            case 2:
+            case 3:
                 editCfg_.language = (editCfg_.language == "de") ? "en" : "de";
                 break;
-            case 3:
+            case 4:
                 editCfg_.verifySsl = !editCfg_.verifySsl;
                 break;
-            case 4: {
+            case 5: {
                 int totalGames = 0;
                 std::string err;
                 if (ApiClient::testConnection(editCfg_, totalGames, err)) {
@@ -572,7 +631,7 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 }
                 break;
             }
-            case 5: {
+            case 6: {
                 settingsBannerOk_ = true;
                 settingsBanner_ = tr("Suche nach Updates auf GitHub...", "Checking GitHub for updates...");
                 render();
@@ -591,13 +650,13 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 }
                 break;
             }
-            case 6:
+            case 7:
                 clearCoverCache();
                 clearTextureCache();
                 settingsBannerOk_ = true;
                 settingsBanner_ = tr("Cover-Cache geleert.", "Cover cache cleared.");
                 break;
-            case 7:
+            case 8:
                 cfg_ = editCfg_;
                 saveConfig(cfg_);
                 screen_ = Screen::Catalog;
@@ -932,7 +991,7 @@ void AppUI::renderDetail() {
 
     // Files list
     const int listY = 368;
-    drawText(fontHeading_, tr("Verfügbare Dateien (mit [A] auf SD herunterladen):", "Available Files (press [A] to download to SD):"), 40, listY, COL_TEXT);
+    drawText(fontHeading_, tr("Verfügbare Dateien ([A] Installieren / [Y] Herunterladen):", "Available Files ([A] Install / [Y] Download only):"), 40, listY, COL_TEXT);
 
     const int visibleFiles = 5;
     int startIdx = 0;
@@ -963,13 +1022,17 @@ void AppUI::renderDetail() {
         drawText(fontBody_, rightStr, SCREEN_W - 250, fy + 11, COL_MUTED);
     }
 
-    renderFooter(tr("[A] Datei herunterladen   [B] Zurück zum Katalog   [+] Beenden",
-                    "[A] Download file   [B] Back to catalog   [+] Exit"));
+    renderFooter(tr("[A] Installieren   [Y] Nur herunterladen   [B] Zurück zum Katalog   [+] Beenden",
+                    "[A] Install   [Y] Download only   [B] Back to catalog   [+] Exit"));
 }
 
 void AppUI::renderSettings() {
     const int sx = 120;
     const int sw = SCREEN_W - 240;
+
+    std::string targetVal = tr("SD-Karte (Installieren)", "SD Card (Install)");
+    if (editCfg_.installTarget == "nand") targetVal = tr("NAND (Installieren)", "NAND (Install)");
+    else if (editCfg_.installTarget == "download") targetVal = tr("Nur herunterladen", "Download only");
 
     struct Row {
         std::string label;
@@ -977,6 +1040,7 @@ void AppUI::renderSettings() {
     };
     std::vector<Row> rows = {
         {tr("Server-URL", "Server URL"), editCfg_.serverUrl},
+        {tr("Installationsziel", "Install Target"), targetVal},
         {tr("Download-Ordner", "Download Directory"), editCfg_.downloadDir},
         {tr("Sprache", "Language"), (editCfg_.language == "de") ? "Deutsch (de)" : "English (en)"},
         {tr("SSL-Zertifikat prüfen", "Verify SSL Certificate"), editCfg_.verifySsl ? tr("Ein", "On") : tr("Aus", "Off")},
@@ -987,18 +1051,18 @@ void AppUI::renderSettings() {
     };
 
     for (size_t i = 0; i < rows.size(); ++i) {
-        int ry = 82 + static_cast<int>(i) * 58;
+        int ry = 76 + static_cast<int>(i) * 54;
         bool sel = (static_cast<int>(i) == selectedSetting_);
-        drawRect(sx, ry, sw, 50, sel ? COL_SURFACE_ALT : COL_SURFACE);
-        drawRectOutline(sx, ry, sw, 50, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
-        drawText(fontBody_, rows[i].label, sx + 24, ry + 13, COL_TEXT);
-        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 13, sel ? COL_ACCENT : COL_MUTED);
+        drawRect(sx, ry, sw, 46, sel ? COL_SURFACE_ALT : COL_SURFACE);
+        drawRectOutline(sx, ry, sw, 46, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
+        drawText(fontBody_, rows[i].label, sx + 24, ry + 11, COL_TEXT);
+        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 11, sel ? COL_ACCENT : COL_MUTED);
     }
 
     if (!settingsBanner_.empty()) {
-        drawRect(sx, 560, sw, 50, COL_SURFACE);
-        drawRectOutline(sx, 560, sw, 50, settingsBannerOk_ ? COL_GREEN : COL_RED, 2);
-        drawText(fontBody_, truncateText(fontBody_, settingsBanner_, sw - 40), sx + 20, 573, settingsBannerOk_ ? COL_GREEN : COL_RED);
+        drawRect(sx, 570, sw, 48, COL_SURFACE);
+        drawRectOutline(sx, 570, sw, 48, settingsBannerOk_ ? COL_GREEN : COL_RED, 2);
+        drawText(fontBody_, truncateText(fontBody_, settingsBanner_, sw - 40), sx + 20, 582, settingsBannerOk_ ? COL_GREEN : COL_RED);
     }
 
     renderFooter(tr("[A] Bearbeiten / Ausführen   [B] Abbrechen   [+] Beenden",
@@ -1060,19 +1124,29 @@ void AppUI::renderDownloadModal() {
         speed = downloadState_.speedBytesPerSec;
     }
 
-    std::string title = tr("Download läuft...", "Downloading...");
+    std::string title = isTitleInstall_
+        ? tr("Installiere Spiel...", "Installing game...")
+        : tr("Download läuft...", "Downloading...");
     SDL_Color titleCol = COL_TEXT;
     if (finished) {
         if (success) {
-            title = isSelfUpdateDownload_
-                ? tr("Update installiert! Bitte App neu starten.", "Update installed! Please restart the app.")
-                : tr("Download abgeschlossen!", "Download complete!");
+            if (isSelfUpdateDownload_) {
+                title = tr("Update installiert! Bitte App neu starten.", "Update installed! Please restart the app.");
+            } else if (isTitleInstall_) {
+                title = tr("Installation abgeschlossen! Spiel im HOME-Menü.", "Installation complete! Check HOME Menu.");
+            } else {
+                title = tr("Download abgeschlossen!", "Download complete!");
+            }
             titleCol = COL_GREEN;
         } else if (cancelled) {
-            title = tr("Download abgebrochen.", "Download cancelled.");
+            title = isTitleInstall_
+                ? tr("Installation abgebrochen.", "Installation cancelled.")
+                : tr("Download abgebrochen.", "Download cancelled.");
             titleCol = COL_AMBER;
         } else {
-            title = tr("Download fehlgeschlagen", "Download failed");
+            title = isTitleInstall_
+                ? tr("Installation fehlgeschlagen", "Installation failed")
+                : tr("Download fehlgeschlagen", "Download failed");
             titleCol = COL_RED;
         }
     }

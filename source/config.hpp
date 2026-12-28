@@ -7,6 +7,7 @@ struct AppConfig {
     std::string serverUrl = "http://192.168.178.100:30480";
     std::string downloadDir = "sdmc:/switch/Gamestore/downloads";
     std::string language = "de"; // "de" or "en"
+    std::string installTarget = "sd"; // "sd", "nand", or "download"
     bool verifySsl = false;
 };
 

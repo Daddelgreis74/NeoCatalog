@@ -8,7 +8,7 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für dein
 
 - **Modernes Dark-UI (SDL2, 1280×720):** Cover-Grid (4×2 pro Seite) mit lila Akzenten, flüssiger Navigation und Switch-Systemschrift.
 - **Katalog-Browsing, Filter & Sortierung:** Suche über die native Switch-Bildschirmtastatur (`Y`), Kategorie- & Sprachfilter mit Tabs (`X`, Tab-Wechsel mit `L`/`R`), Sortier-Menü wie im Web-Katalog (`ZR`: Veröffentlichungsdatum, Alphabetisch A-Z, Dateigröße, Bewertung + Aufsteigend/Absteigend) und Seitenwechsel (`L` / `R`).
-- **Spieldetails & Direkte SD-Downloads:** Zeigt Metadaten, Beschreibung, Base/Update/DLC-Dateien und lädt ausgewählte Dateien direkt über `/api/download/<dbKey>` auf die SD-Karte herunter – mit Live-Fortschrittsbalken, MB/s-Anzeige und Abbruchmöglichkeit (`B`).
+- **Direkte Switch-Installation (`.nsp`, `.nsz`, `.xci`) & SD-Downloads:** Installiert Spiele, Updates und DLCs per HTTP-Range-Streaming direkt in Horizon OS (`NCM`/`NS`/`ES`, inkl. Zstd-Entpackung für `.nsz`) auf **SD-Karte** oder **NAND**, sodass sie sofort im **HOME-Menü** erscheinen (umgeht auch das FAT32-4-GB-Limit!). Mit `Y` kann weiterhin jede Datei als Rohdatei auf die SD-Karte heruntergeladen werden.
 - **Einstellungen & In-App Self-Update (`-`):** Server-URL, Download-Ordner, Sprache (`DE` / `EN`), SSL-Prüfung, Verbindungstest, Cover-Cache-Verwaltung sowie **direktes App-Update über GitHub Releases** (`Nach App-Update suchen`).
 
 ---
@@ -30,9 +30,9 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für dein
 | Taste | Katalog | Detailansicht | Einstellungen |
 | :--- | :--- | :--- | :--- |
 | **Steuerkreuz / Stick** | Spiel auswählen | Datei auswählen | Option auswählen |
-| **A** | Spieldetails öffnen | Ausgewählte Datei herunterladen | Bearbeiten / Ausführen |
+| **A** | Spieldetails öffnen | Ausgewählte Datei installieren (`.nsp`/`.nsz`/`.xci`) | Bearbeiten / Ausführen |
 | **B** | — | Zurück zum Katalog | Abbrechen / Zurück |
-| **Y** | Suche (Switch-Tastatur) | — | — |
+| **Y** | Suche (Switch-Tastatur) | Datei nur auf SD-Karte herunterladen | — |
 | **X** | Filter-Menü (Kategorien & Sprachen) | — | — |
 | **L / R** | Vorherige / Nächste Seite | — | — |
 | **ZR** | Sortier-Menü (Datum / A-Z / Größe / Bewertung + Asc/Desc) | — | — |

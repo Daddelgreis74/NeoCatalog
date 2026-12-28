@@ -14,9 +14,9 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	Gamestore
 BUILD		:=	build
-SOURCES		:=	source
+SOURCES		:=	source source/install
 DATA		:=	data
-INCLUDES	:=	source
+INCLUDES	:=	source source/install
 ROMFS		:=	romfs
 
 #---------------------------------------------------------------------------------
@@ -24,7 +24,7 @@ ROMFS		:=	romfs
 #---------------------------------------------------------------------------------
 APP_TITLE	:=	Gamestore
 APP_AUTHOR	:=	Daddelgreis74
-APP_VERSION	:=	1.1.0
+APP_VERSION	:=	2.0.0
 APP_ICON	:=	icon.jpg
 
 #---------------------------------------------------------------------------------
@@ -39,7 +39,7 @@ ARCH		:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
 CFLAGS		:=	-g -Wall -O2 -ffunction-sections \
 				$(ARCH) $(DEFINES) \
-				$(shell $(PKG_CONFIG) --cflags SDL2_image SDL2_ttf sdl2 libcurl jansson)
+				$(shell $(PKG_CONFIG) --cflags SDL2_image SDL2_ttf sdl2 libcurl jansson libzstd)
 
 CFLAGS		+=	$(INCLUDE) -D__SWITCH__ -DAPP_VERSION_STR=\"$(APP_VERSION)\"
 
@@ -48,7 +48,7 @@ CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
 ASFLAGS		:=	-g $(ARCH)
 LDFLAGS		=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS		:=	$(shell $(PKG_CONFIG) --libs SDL2_image SDL2_ttf sdl2 libcurl jansson) -lnx -lm
+LIBS		:=	$(shell $(PKG_CONFIG) --libs SDL2_image SDL2_ttf sdl2 libcurl jansson libzstd) -lnx -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

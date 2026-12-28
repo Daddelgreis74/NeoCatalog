@@ -110,6 +110,10 @@ bool loadConfig(AppConfig& out) {
         std::string lang = json_string_value(v);
         if (lang == "en" || lang == "de") out.language = lang;
     }
+    if (json_t* v = json_object_get(root, "installTarget"); json_is_string(v)) {
+        std::string t = json_string_value(v);
+        if (t == "sd" || t == "nand" || t == "download") out.installTarget = t;
+    }
     if (json_t* v = json_object_get(root, "verifySsl"); json_is_boolean(v)) {
         out.verifySsl = json_boolean_value(v);
     }
@@ -125,6 +129,7 @@ bool saveConfig(const AppConfig& cfg) {
     json_object_set_new(root, "serverUrl", json_string(cfg.serverUrl.c_str()));
     json_object_set_new(root, "downloadDir", json_string(cfg.downloadDir.c_str()));
     json_object_set_new(root, "language", json_string(cfg.language.c_str()));
+    json_object_set_new(root, "installTarget", json_string(cfg.installTarget.c_str()));
     json_object_set_new(root, "verifySsl", json_boolean(cfg.verifySsl));
 
     int res = json_dump_file(root, APP_CONFIG_PATH, JSON_INDENT(2));

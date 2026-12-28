@@ -1,0 +1,17 @@
+#pragma once
+
+#include <cstddef>
+#include <switch.h>
+
+struct ContentStorageRecord {
+    NcmContentMetaKey meta_record;
+    u8 storage_id;
+    u8 padding[7];
+};
+
+static_assert(sizeof(ContentStorageRecord) == 24, "ContentStorageRecord must be 24 bytes");
+
+Result nsExtCountApplicationContentMeta(u64 titleId, u32* countOut);
+Result nsExtListApplicationRecordContentMeta(u64 offset, u64 titleId, ContentStorageRecord* outBuf, size_t outBufSize, u32* entriesReadOut);
+Result nsExtDeleteApplicationRecord(u64 titleId);
+Result nsExtPushApplicationRecord(u64 titleId, u8 lastModifiedEvent, const ContentStorageRecord* records, u32 count);

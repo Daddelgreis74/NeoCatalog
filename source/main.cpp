@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "install/es_service.hpp"
 #include "ui.hpp"
 
 #include <SDL2/SDL.h>
@@ -13,6 +14,9 @@ int main(int argc, char* argv[]) {
 
     socketInitializeDefault();
     plInitialize(PlServiceType_User);
+    ncmInitialize();
+    nsInitialize();
+    esInitialize();
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     if (SDL_Init(SDL_INIT_VIDEO) == 0) {
@@ -55,6 +59,9 @@ int main(int argc, char* argv[]) {
     }
 
     curl_global_cleanup();
+    esExit();
+    nsExit();
+    ncmExit();
     plExit();
     socketExit();
     return 0;

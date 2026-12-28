@@ -87,6 +87,7 @@ private:
     bool showUpdateModal_ = false;
     UpdateInfo updateInfo_;
     bool isSelfUpdateDownload_ = false;
+    bool isTitleInstall_ = false;
 
     // Download state
     DownloadState downloadState_;
@@ -116,6 +117,7 @@ private:
     void openFilterModal();
     void openSortModal();
     void startDownload(const GameFile& file);
+    void startInstall(const GameFile& file);
     void startSelfUpdate();
     void joinDownloadThread();
 
