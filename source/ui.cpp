@@ -57,6 +57,84 @@ bool deletePathRecursive(const std::string& path) {
     return rmdir(path.c_str()) == 0;
 }
 
+bool copyFileChunked(const std::string& src, const std::string& dst) {
+    FILE* in = std::fopen(src.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = std::fopen(dst.c_str(), "wb");
+    if (!out) {
+        std::fclose(in);
+        return false;
+    }
+
+    std::vector<uint8_t> buf(1024 * 1024);
+    bool ok = true;
+    while (true) {
+        size_t n = std::fread(buf.data(), 1, buf.size(), in);
+        if (n > 0) {
+            if (std::fwrite(buf.data(), 1, n, out) != n) {
+                ok = false;
+                break;
+            }
+        }
+        if (n < buf.size()) {
+            if (std::ferror(in)) ok = false;
+            break;
+        }
+    }
+    std::fclose(out);
+    std::fclose(in);
+    if (!ok) unlink(dst.c_str());
+    return ok;
+}
+
+bool copyPathRecursive(const std::string& src, const std::string& dst) {
+    if (src == dst) return false;
+    if (dst.size() > src.size() && dst.rfind(src + "/", 0) == 0) {
+        return false; // prevent copying folder into itself
+    }
+
+    struct stat st{};
+    if (lstat(src.c_str(), &st) != 0) return false;
+    if (!S_ISDIR(st.st_mode)) {
+        return copyFileChunked(src, dst);
+    }
+
+    if (mkdir(dst.c_str(), 0777) != 0 && errno != EEXIST) {
+        return false;
+    }
+
+    DIR* dir = opendir(src.c_str());
+    if (!dir) return false;
+    struct dirent* ent;
+    bool allOk = true;
+    while ((ent = readdir(dir)) != nullptr) {
+        std::string name = ent->d_name;
+        if (name == "." || name == "..") continue;
+        std::string cSrc = src + "/" + name;
+        std::string cDst = dst + "/" + name;
+        if (!copyPathRecursive(cSrc, cDst)) {
+            allOk = false;
+            break;
+        }
+    }
+    closedir(dir);
+    return allOk;
+}
+
+bool movePath(const std::string& src, const std::string& dst) {
+    if (src == dst) return true;
+    if (dst.size() > src.size() && dst.rfind(src + "/", 0) == 0) {
+        return false;
+    }
+    if (std::rename(src.c_str(), dst.c_str()) == 0) {
+        return true;
+    }
+    if (!copyPathRecursive(src, dst)) {
+        return false;
+    }
+    return deletePathRecursive(src);
+}
+
 } // namespace
 
 AppUI::AppUI(SDL_Renderer* renderer, AppConfig cfg, std::string nroPath)
@@ -172,10 +250,22 @@ void AppUI::refreshNetworkStatus() {
 }
 
 void AppUI::openFileManager(const std::string& path) {
+    fmTab_ = 0;
     fmConfirmDelete_ = false;
+    fmConfirmUninstall_ = false;
+    fmShowActions_ = false;
     fmStatusMsg_.clear();
     loadFileManagerDir(path);
+    loadInstalledTitlesForFm();
     screen_ = Screen::FileManager;
+}
+
+void AppUI::loadInstalledTitlesForFm() {
+    fmTitles_ = nsExtListInstalledTitles();
+    if (fmTitleIdx_ >= static_cast<int>(fmTitles_.size())) {
+        fmTitleIdx_ = fmTitles_.empty() ? 0 : static_cast<int>(fmTitles_.size()) - 1;
+    }
+    if (fmTitleIdx_ < 0) fmTitleIdx_ = 0;
 }
 
 void AppUI::loadFileManagerDir(const std::string& path) {
@@ -913,6 +1003,159 @@ void AppUI::handleFileManagerInput(u64 kDown, u64 dirPress) {
         return;
     }
 
+    if (fmConfirmUninstall_) {
+        if (kDown & HidNpadButton_A) {
+            if (fmTitleIdx_ >= 0 && fmTitleIdx_ < static_cast<int>(fmTitles_.size())) {
+                const auto& t = fmTitles_[fmTitleIdx_];
+                Result rc = nsExtDeleteApplicationCompletely(t.titleId);
+                if (R_SUCCEEDED(rc)) {
+                    fmStatusMsg_ = std::string(tr("Deinstalliert: ", "Uninstalled: ")) + t.name;
+                    refreshInstalledTitles();
+                    loadInstalledTitlesForFm();
+                } else {
+                    char buf[32]{};
+                    std::snprintf(buf, sizeof(buf), "0x%08X", static_cast<unsigned int>(rc));
+                    fmStatusMsg_ = std::string(tr("Deinstallation fehlgeschlagen: ", "Uninstall failed: ")) + buf;
+                }
+            }
+            fmConfirmUninstall_ = false;
+        } else if (kDown & HidNpadButton_B) {
+            fmConfirmUninstall_ = false;
+        }
+        return;
+    }
+
+    if (fmShowActions_) {
+        constexpr int ACTION_ROWS = 6;
+        if (dirPress & HidNpadButton_AnyDown) {
+            fmActionIdx_ = (fmActionIdx_ + 1) % ACTION_ROWS;
+        } else if (dirPress & HidNpadButton_AnyUp) {
+            fmActionIdx_ = (fmActionIdx_ - 1 + ACTION_ROWS) % ACTION_ROWS;
+        }
+        if (kDown & (HidNpadButton_B | HidNpadButton_ZL)) {
+            fmShowActions_ = false;
+            return;
+        }
+        if (kDown & HidNpadButton_A) {
+            fmShowActions_ = false;
+            int count = static_cast<int>(fmEntries_.size());
+            bool hasItem = (fmSelectedIdx_ >= 0 && fmSelectedIdx_ < count && fmEntries_[fmSelectedIdx_].name != "..");
+            switch (fmActionIdx_) {
+                case 0: // Copy
+                    if (hasItem) {
+                        fmClipOp_ = ClipboardOp::Copy;
+                        fmClipName_ = fmEntries_[fmSelectedIdx_].name;
+                        fmClipPath_ = fmPath_;
+                        if (fmClipPath_.back() != '/') fmClipPath_.push_back('/');
+                        fmClipPath_ += fmClipName_;
+                        fmStatusMsg_ = std::string(tr("Kopiert: ", "Copied: ")) + fmClipName_;
+                    }
+                    break;
+                case 1: // Cut
+                    if (hasItem) {
+                        fmClipOp_ = ClipboardOp::Cut;
+                        fmClipName_ = fmEntries_[fmSelectedIdx_].name;
+                        fmClipPath_ = fmPath_;
+                        if (fmClipPath_.back() != '/') fmClipPath_.push_back('/');
+                        fmClipPath_ += fmClipName_;
+                        fmStatusMsg_ = std::string(tr("Ausgeschnitten: ", "Cut: ")) + fmClipName_;
+                    }
+                    break;
+                case 2: // Paste
+                    if (fmClipOp_ != ClipboardOp::None && !fmClipPath_.empty()) {
+                        std::string dst = fmPath_;
+                        if (dst.back() != '/') dst.push_back('/');
+                        dst += fmClipName_;
+                        fmStatusMsg_ = tr("Kopiere...", "Pasting...");
+                        render();
+                        bool ok = (fmClipOp_ == ClipboardOp::Copy)
+                            ? copyPathRecursive(fmClipPath_, dst)
+                            : movePath(fmClipPath_, dst);
+                        if (ok) {
+                            fmStatusMsg_ = std::string(tr("Eingefügt: ", "Pasted: ")) + fmClipName_;
+                            if (fmClipOp_ == ClipboardOp::Cut) {
+                                fmClipOp_ = ClipboardOp::None;
+                                fmClipPath_.clear();
+                                fmClipName_.clear();
+                            }
+                            refreshFreeSpace();
+                            loadFileManagerDir(fmPath_);
+                        } else {
+                            fmStatusMsg_ = tr("Einfügen fehlgeschlagen (evtl. gleicher Pfad).", "Paste failed.");
+                        }
+                    }
+                    break;
+                case 3: // Rename
+                    if (hasItem) {
+                        const auto& e = fmEntries_[fmSelectedIdx_];
+                        std::string newName;
+                        if (showKeyboard(tr("Umbenennen", "Rename"), e.name, newName, 128) && !newName.empty() && newName != e.name) {
+                            std::string oldFull = fmPath_ + (fmPath_.back() == '/' ? "" : "/") + e.name;
+                            std::string newFull = fmPath_ + (fmPath_.back() == '/' ? "" : "/") + sanitizeFileName(newName);
+                            if (std::rename(oldFull.c_str(), newFull.c_str()) == 0) {
+                                fmStatusMsg_ = std::string(tr("Umbenannt in: ", "Renamed to: ")) + sanitizeFileName(newName);
+                                loadFileManagerDir(fmPath_);
+                            } else {
+                                fmStatusMsg_ = tr("Umbenennen fehlgeschlagen.", "Rename failed.");
+                            }
+                        }
+                    }
+                    break;
+                case 4: // Delete
+                    if (hasItem) {
+                        fmConfirmDelete_ = true;
+                    }
+                    break;
+                case 5: { // New Folder
+                    std::string folderName;
+                    if (showKeyboard(tr("Neuer Ordner", "New Folder"), "", folderName, 128) && !folderName.empty()) {
+                        std::string full = fmPath_ + (fmPath_.back() == '/' ? "" : "/") + sanitizeFileName(folderName);
+                        if (ensureDirRecursive(full)) {
+                            fmStatusMsg_ = std::string(tr("Ordner erstellt: ", "Created folder: ")) + sanitizeFileName(folderName);
+                            loadFileManagerDir(fmPath_);
+                        } else {
+                            fmStatusMsg_ = tr("Ordner konnte nicht erstellt werden.", "Could not create folder.");
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        return;
+    }
+
+    // Switch between Tab 0 (SD Card) and Tab 1 (Installed Titles)
+    if (kDown & (HidNpadButton_L | HidNpadButton_R)) {
+        fmTab_ = (fmTab_ == 0) ? 1 : 0;
+        fmStatusMsg_.clear();
+        if (fmTab_ == 1) {
+            loadInstalledTitlesForFm();
+        }
+        return;
+    }
+
+    if (fmTab_ == 1) {
+        int tcount = static_cast<int>(fmTitles_.size());
+        if (tcount > 0) {
+            if (dirPress & HidNpadButton_AnyDown) {
+                fmTitleIdx_ = (fmTitleIdx_ + 1) % tcount;
+            } else if (dirPress & HidNpadButton_AnyUp) {
+                fmTitleIdx_ = (fmTitleIdx_ - 1 + tcount) % tcount;
+            }
+            if (kDown & (HidNpadButton_A | HidNpadButton_X)) {
+                fmConfirmUninstall_ = true;
+                return;
+            }
+        }
+        if (kDown & HidNpadButton_B) {
+            screen_ = Screen::Catalog;
+        } else if (kDown & HidNpadButton_ZL) {
+            loadInstalledTitlesForFm();
+            fmStatusMsg_ = tr("Titelliste aktualisiert.", "Title list refreshed.");
+        }
+        return;
+    }
+
     int count = static_cast<int>(fmEntries_.size());
     if (count > 0) {
         if (dirPress & HidNpadButton_AnyDown) {
@@ -955,7 +1198,10 @@ void AppUI::handleFileManagerInput(u64 kDown, u64 dirPress) {
         return;
     }
 
-    if ((kDown & HidNpadButton_X) && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < count) {
+    if (kDown & HidNpadButton_ZL) {
+        fmActionIdx_ = 0;
+        fmShowActions_ = true;
+    } else if ((kDown & HidNpadButton_X) && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < count) {
         if (fmEntries_[fmSelectedIdx_].name != "..") {
             fmConfirmDelete_ = true;
         }
@@ -964,12 +1210,8 @@ void AppUI::handleFileManagerInput(u64 kDown, u64 dirPress) {
         if (e.name != "..") {
             std::string newName;
             if (showKeyboard(tr("Umbenennen", "Rename"), e.name, newName, 128) && !newName.empty() && newName != e.name) {
-                std::string oldFull = fmPath_;
-                if (oldFull.back() != '/') oldFull.push_back('/');
-                oldFull += e.name;
-                std::string newFull = fmPath_;
-                if (newFull.back() != '/') newFull.push_back('/');
-                newFull += sanitizeFileName(newName);
+                std::string oldFull = fmPath_ + (fmPath_.back() == '/' ? "" : "/") + e.name;
+                std::string newFull = fmPath_ + (fmPath_.back() == '/' ? "" : "/") + sanitizeFileName(newName);
                 if (std::rename(oldFull.c_str(), newFull.c_str()) == 0) {
                     fmStatusMsg_ = std::string(tr("Umbenannt in: ", "Renamed to: ")) + sanitizeFileName(newName);
                     loadFileManagerDir(fmPath_);
@@ -981,9 +1223,7 @@ void AppUI::handleFileManagerInput(u64 kDown, u64 dirPress) {
     } else if (kDown & HidNpadButton_ZR) {
         std::string folderName;
         if (showKeyboard(tr("Neuer Ordner", "New Folder"), "", folderName, 128) && !folderName.empty()) {
-            std::string full = fmPath_;
-            if (full.back() != '/') full.push_back('/');
-            full += sanitizeFileName(folderName);
+            std::string full = fmPath_ + (fmPath_.back() == '/' ? "" : "/") + sanitizeFileName(folderName);
             if (ensureDirRecursive(full)) {
                 fmStatusMsg_ = std::string(tr("Ordner erstellt: ", "Created folder: ")) + sanitizeFileName(folderName);
                 loadFileManagerDir(fmPath_);
@@ -1014,12 +1254,26 @@ void AppUI::handleDownloadInput(u64 kDown) {
             downloadCancel_.store(true);
         }
     } else {
-        if (kDown & (HidNpadButton_A | HidNpadButton_B)) {
-            bool wasSuccess = false;
-            {
-                std::lock_guard<std::mutex> lock(downloadState_.mutex);
-                wasSuccess = downloadState_.success;
+        bool wasSuccess = false;
+        {
+            std::lock_guard<std::mutex> lock(downloadState_.mutex);
+            wasSuccess = downloadState_.success;
+        }
+        if (isSelfUpdateDownload_ && wasSuccess) {
+            if (kDown & HidNpadButton_A) {
+                joinDownloadThread();
+                showDownloadModal_ = false;
+                if (envHasNextLoad()) {
+                    envSetNextLoad(nroPath_.c_str(), nroPath_.c_str());
+                    quit_ = true;
+                }
+            } else if (kDown & HidNpadButton_B) {
+                joinDownloadThread();
+                showDownloadModal_ = false;
             }
+            return;
+        }
+        if (kDown & (HidNpadButton_A | HidNpadButton_B)) {
             joinDownloadThread();
             showDownloadModal_ = false;
             if (wasSuccess && isTitleInstall_) {
@@ -1461,54 +1715,90 @@ void AppUI::renderSettings() {
 void AppUI::renderFileManager() {
     const int sx = 48;
     const int sw = SCREEN_W - 96;
-    const int listY = 80;
+
+    // Tab bar: SD Card | Installed Titles
+    drawRect(0, 65, SCREEN_W, 38, COL_HEADER);
+    drawRect(0, 102, SCREEN_W, 1, COL_BORDER);
+    drawRect(sx, 69, 220, 30, fmTab_ == 0 ? COL_ACCENT : COL_SURFACE);
+    drawText(fontBody_, tr("SD-Karte (sdmc:/)", "SD Card (sdmc:/)"), sx + 28, 74, COL_TEXT);
+    drawRect(sx + 234, 69, 260, 30, fmTab_ == 1 ? COL_ACCENT : COL_SURFACE);
+    drawText(fontBody_, tr("Installierte Titel", "Installed Titles"), sx + 276, 74, COL_TEXT);
+
+    if (fmTab_ == 0 && fmClipOp_ != ClipboardOp::None) {
+        std::string clipStr = std::string(fmClipOp_ == ClipboardOp::Copy ? tr("Kopiert: ", "Copied: ") : tr("Ausgeschnitten: ", "Cut: ")) + fmClipName_;
+        drawText(fontSmall_, truncateText(fontSmall_, clipStr, 620), sx + 515, 76, COL_CYAN);
+    } else if (fmTab_ == 1) {
+        std::string cntStr = std::to_string(fmTitles_.size()) + " " + tr("Titel installiert", "titles installed");
+        drawText(fontSmall_, cntStr, sx + 515, 76, COL_MUTED);
+    }
+
+    const int listY = 112;
     const int rowH = 48;
-    const int visibleRows = 11;
+    const int visibleRows = 10;
 
-    int startIdx = 0;
-    if (fmSelectedIdx_ >= visibleRows) {
-        startIdx = fmSelectedIdx_ - visibleRows + 1;
-    }
-
-    if (fmEntries_.empty()) {
-        drawText(fontHeading_, tr("Ordner ist leer.", "Directory is empty."), 520, 320, COL_MUTED);
-    }
-
-    for (int r = 0; r < visibleRows && (startIdx + r) < static_cast<int>(fmEntries_.size()); ++r) {
-        int idx = startIdx + r;
-        const auto& e = fmEntries_[idx];
-        int ry = listY + r * rowH;
-        bool sel = (idx == fmSelectedIdx_);
-
-        if (sel) {
-            drawRect(sx, ry, sw, rowH - 4, COL_SURFACE_ALT);
-            drawRectOutline(sx, ry, sw, rowH - 4, COL_CYAN, 2);
-        } else {
-            drawRect(sx, ry + rowH - 3, sw, 1, COL_BORDER);
+    if (fmTab_ == 1) {
+        int startIdx = 0;
+        if (fmTitleIdx_ >= visibleRows) {
+            startIdx = fmTitleIdx_ - visibleRows + 1;
         }
-
-        // Folder or file icon
-        int ix = sx + 16;
-        int iy = ry + 11;
-        if (e.isDir) {
-            drawRect(ix, iy, 12, 5, sel ? COL_CYAN : COL_MUTED);
-            drawRectOutline(ix, iy + 4, 28, 20, sel ? COL_CYAN : COL_TEXT, 2);
-        } else {
-            drawRectOutline(ix + 3, iy + 2, 22, 22, COL_MUTED, 1);
-            drawRect(ix + 7, iy + 8, 14, 2, COL_MUTED);
-            drawRect(ix + 7, iy + 14, 10, 2, COL_MUTED);
+        if (fmTitles_.empty()) {
+            drawText(fontHeading_, tr("Keine Spiele installiert.", "No installed titles found."), 500, 330, COL_MUTED);
         }
+        for (int r = 0; r < visibleRows && (startIdx + r) < static_cast<int>(fmTitles_.size()); ++r) {
+            int idx = startIdx + r;
+            const auto& t = fmTitles_[idx];
+            int ry = listY + r * rowH;
+            bool sel = (idx == fmTitleIdx_);
+            if (sel) {
+                drawRect(sx, ry, sw, rowH - 4, COL_SURFACE_ALT);
+                drawRectOutline(sx, ry, sw, rowH - 4, COL_CYAN, 2);
+            } else {
+                drawRect(sx, ry + rowH - 3, sw, 1, COL_BORDER);
+            }
+            drawText(fontBody_, truncateText(fontBody_, t.name, 700), sx + 20, ry + 11, sel ? COL_GREEN : COL_TEXT);
+            drawText(fontSmall_, t.titleIdHex, SCREEN_W - 360, ry + 13, COL_MUTED);
+            drawText(fontSmall_, formatBytes(t.occupiedBytes), SCREEN_W - 170, ry + 13, COL_TEXT);
+        }
+    } else {
+        int startIdx = 0;
+        if (fmSelectedIdx_ >= visibleRows) {
+            startIdx = fmSelectedIdx_ - visibleRows + 1;
+        }
+        if (fmEntries_.empty()) {
+            drawText(fontHeading_, tr("Ordner ist leer.", "Directory is empty."), 520, 320, COL_MUTED);
+        }
+        for (int r = 0; r < visibleRows && (startIdx + r) < static_cast<int>(fmEntries_.size()); ++r) {
+            int idx = startIdx + r;
+            const auto& e = fmEntries_[idx];
+            int ry = listY + r * rowH;
+            bool sel = (idx == fmSelectedIdx_);
 
-        SDL_Color nameCol = COL_TEXT;
-        if (e.isDir && sel) nameCol = COL_GREEN;
-        else if (e.isDir) nameCol = COL_TEXT;
+            if (sel) {
+                drawRect(sx, ry, sw, rowH - 4, COL_SURFACE_ALT);
+                drawRectOutline(sx, ry, sw, rowH - 4, COL_CYAN, 2);
+            } else {
+                drawRect(sx, ry + rowH - 3, sw, 1, COL_BORDER);
+            }
 
-        drawText(fontBody_, truncateText(fontBody_, e.name, 820), sx + 60, ry + 11, nameCol);
+            int ix = sx + 16;
+            int iy = ry + 11;
+            if (e.isDir) {
+                drawRect(ix, iy, 12, 5, sel ? COL_CYAN : COL_MUTED);
+                drawRectOutline(ix, iy + 4, 28, 20, sel ? COL_CYAN : COL_TEXT, 2);
+            } else {
+                drawRectOutline(ix + 3, iy + 2, 22, 22, COL_MUTED, 1);
+                drawRect(ix + 7, iy + 8, 14, 2, COL_MUTED);
+                drawRect(ix + 7, iy + 14, 10, 2, COL_MUTED);
+            }
 
-        if (e.isDir) {
-            drawText(fontSmall_, e.name == ".." ? "" : "<DIR>", SCREEN_W - 140, ry + 13, COL_MUTED);
-        } else {
-            drawText(fontSmall_, formatBytes(e.size), SCREEN_W - 180, ry + 13, COL_MUTED);
+            SDL_Color nameCol = (e.isDir && sel) ? COL_GREEN : COL_TEXT;
+            drawText(fontBody_, truncateText(fontBody_, e.name, 820), sx + 60, ry + 11, nameCol);
+
+            if (e.isDir) {
+                drawText(fontSmall_, e.name == ".." ? "" : "<DIR>", SCREEN_W - 140, ry + 13, COL_MUTED);
+            } else {
+                drawText(fontSmall_, formatBytes(e.size), SCREEN_W - 180, ry + 13, COL_MUTED);
+            }
         }
     }
 
@@ -1516,6 +1806,36 @@ void AppUI::renderFileManager() {
         drawRect(sx, 616, sw, 42, COL_SURFACE);
         drawRectOutline(sx, 616, sw, 42, COL_ACCENT, 1);
         drawText(fontBody_, truncateText(fontBody_, fmStatusMsg_, sw - 32), sx + 16, 626, COL_TEXT);
+    }
+
+    if (fmShowActions_) {
+        drawRect(0, 0, SCREEN_W, SCREEN_H, COL_OVERLAY);
+        const int mx = 360;
+        const int my = 140;
+        const int mw = 560;
+        const int mh = 420;
+        drawRect(mx, my, mw, mh, COL_SURFACE);
+        drawRectOutline(mx, my, mw, mh, COL_CYAN, 2);
+
+        drawText(fontHeading_, tr("Datei-Aktionen", "File Actions"), mx + 24, my + 20, COL_TEXT);
+        std::string pasteLabel = std::string(tr("Hier einfügen", "Paste here")) +
+            (fmClipOp_ != ClipboardOp::None ? (" (" + fmClipName_ + ")") : tr(" (Leer)", " (Empty)"));
+
+        std::vector<std::string> acts = {
+            tr("Kopieren", "Copy"),
+            tr("Ausschneiden (Verschieben)", "Cut (Move)"),
+            pasteLabel,
+            tr("Umbenennen", "Rename"),
+            tr("Löschen", "Delete"),
+            tr("Neuer Ordner", "New Folder")
+        };
+        for (size_t i = 0; i < acts.size(); ++i) {
+            int ry = my + 70 + static_cast<int>(i) * 48;
+            bool sel = (static_cast<int>(i) == fmActionIdx_);
+            drawRect(mx + 24, ry, mw - 48, 40, sel ? COL_ACCENT : COL_HEADER);
+            drawText(fontBody_, truncateText(fontBody_, acts[i], mw - 72), mx + 36, ry + 9, COL_TEXT);
+        }
+        drawText(fontSmall_, tr("[A] Ausführen   [B] / [ZL] Abbrechen", "[A] Execute   [B] / [ZL] Cancel"), mx + 24, my + mh - 36, COL_MUTED);
     }
 
     if (fmConfirmDelete_ && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < static_cast<int>(fmEntries_.size())) {
@@ -1533,10 +1853,33 @@ void AppUI::renderFileManager() {
         drawText(fontBody_, tr("[A] Endgültig löschen   [B] Abbrechen", "[A] Delete permanently   [B] Cancel"), mx + 28, my + mh - 46, COL_TEXT);
     }
 
-    renderFooter(tr(
-        "[A] Öffnen   [B] Zurück   [X] Löschen   [Y] Umbenennen   [ZR] Neuer Ordner   [+] Exit",
-        "[A] Open   [B] Back   [X] Delete   [Y] Rename   [ZR] New Folder   [+] Exit"
-    ));
+    if (fmConfirmUninstall_ && fmTitleIdx_ >= 0 && fmTitleIdx_ < static_cast<int>(fmTitles_.size())) {
+        drawRect(0, 0, SCREEN_W, SCREEN_H, COL_OVERLAY);
+        const int mx = 260;
+        const int my = 230;
+        const int mw = 760;
+        const int mh = 230;
+        drawRect(mx, my, mw, mh, COL_SURFACE);
+        drawRectOutline(mx, my, mw, mh, COL_RED, 2);
+
+        const auto& t = fmTitles_[fmTitleIdx_];
+        drawText(fontHeading_, tr("Spiel komplett deinstallieren?", "Uninstall game completely?"), mx + 28, my + 24, COL_RED);
+        drawText(fontBody_, truncateText(fontBody_, t.name + "  (" + formatBytes(t.occupiedBytes) + ")", mw - 56), mx + 28, my + 72, COL_TEXT);
+        drawText(fontSmall_, tr("Löscht Base, Updates & DLCs (Spielstände bleiben erhalten).", "Deletes Base, Updates & DLCs (save data is preserved)."), mx + 28, my + 112, COL_MUTED);
+        drawText(fontBody_, tr("[A] Endgültig deinstallieren   [B] Abbrechen", "[A] Uninstall completely   [B] Cancel"), mx + 28, my + mh - 46, COL_TEXT);
+    }
+
+    if (fmTab_ == 1) {
+        renderFooter(tr(
+            "[A] / [X] Deinstallieren   [L/R] SD-Karte   [ZL] Aktualisieren   [B] Zurück   [+] Exit",
+            "[A] / [X] Uninstall   [L/R] SD Card   [ZL] Refresh   [B] Back   [+] Exit"
+        ));
+    } else {
+        renderFooter(tr(
+            "[A] Öffnen  [B] Zurück  [ZL] Aktionen (Copy/Move)  [X] Löschen  [Y] Umbenennen  [L/R] Titel  [+] Exit",
+            "[A] Open  [B] Back  [ZL] Actions (Copy/Move)  [X] Delete  [Y] Rename  [L/R] Titles  [+] Exit"
+        ));
+    }
 }
 
 void AppUI::renderUpdateModal() {
@@ -1653,9 +1996,16 @@ void AppUI::renderDownloadModal() {
         drawText(fontSmall_, truncateText(fontSmall_, errMsg, bw), bx, by + 84, COL_RED);
     }
 
-    std::string hint = active
-        ? tr("[B] Download abbrechen", "[B] Cancel download")
-        : tr("[A] / [B] Schließen", "[A] / [B] Close");
+    std::string hint;
+    if (active) {
+        hint = tr("[B] Download abbrechen", "[B] Cancel download");
+    } else if (finished && success && isSelfUpdateDownload_) {
+        hint = envHasNextLoad()
+            ? tr("[A] App jetzt neu starten   [B] Schließen", "[A] Restart app now   [B] Close")
+            : tr("[A] / [B] Schließen (bitte manuell neu starten)", "[A] / [B] Close (please restart manually)");
+    } else {
+        hint = tr("[A] / [B] Schließen", "[A] / [B] Close");
+    }
     drawText(fontBody_, hint, bx, my + mh - 46, COL_MUTED);
 }
 

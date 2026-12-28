@@ -97,10 +97,25 @@ private:
     uint64_t lastStatusRefreshMs_ = 0;
 
     // File Manager state
+    enum class ClipboardOp {
+        None,
+        Copy,
+        Cut
+    };
+
+    int fmTab_ = 0; // 0 = SD Card, 1 = Installed Titles
     std::string fmPath_ = "sdmc:/";
     std::vector<FsEntry> fmEntries_;
     int fmSelectedIdx_ = 0;
     bool fmConfirmDelete_ = false;
+    bool fmShowActions_ = false;
+    int fmActionIdx_ = 0;
+    ClipboardOp fmClipOp_ = ClipboardOp::None;
+    std::string fmClipPath_;
+    std::string fmClipName_;
+    std::vector<InstalledTitleInfo> fmTitles_;
+    int fmTitleIdx_ = 0;
+    bool fmConfirmUninstall_ = false;
     std::string fmStatusMsg_;
 
     // Settings & Self-Update state
@@ -140,6 +155,7 @@ private:
     void refreshNetworkStatus();
     void openFileManager(const std::string& path = "sdmc:/");
     void loadFileManagerDir(const std::string& path);
+    void loadInstalledTitlesForFm();
     bool isGameInstalled(const std::string& titleId) const;
     bool isFileInstalled(const GameFile& f) const;
 

@@ -22,5 +22,15 @@ Result nsExtListApplicationRecordContentMeta(u64 offset, u64 titleId, ContentSto
 Result nsExtDeleteApplicationRecord(u64 titleId);
 Result nsExtPushApplicationRecord(u64 titleId, u8 lastModifiedEvent, const ContentStorageRecord* records, u32 count);
 
+struct InstalledTitleInfo {
+    uint64_t titleId = 0;
+    std::string titleIdHex;
+    std::string name;
+    uint64_t occupiedBytes = 0;
+};
+
+Result nsExtDeleteApplicationCompletely(u64 titleId);
+Result nsExtGetApplicationOccupiedSize(u64 titleId, u64* totalBytesOut);
 std::unordered_set<std::string> nsExtGetInstalledAppIds();
 std::vector<NcmContentMetaKey> nsExtGetInstalledMetasForApp(u64 baseTitleId);
+std::vector<InstalledTitleInfo> nsExtListInstalledTitles();

@@ -1,6 +1,9 @@
 #include "ns_ext.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <memory>
 
 namespace {
 
@@ -121,5 +124,86 @@ std::vector<NcmContentMetaKey> nsExtGetInstalledMetasForApp(u64 baseTitleId) {
             out.push_back(records[i].meta_record);
         }
     }
+    return out;
+}
+
+Result nsExtDeleteApplicationCompletely(u64 titleId) {
+    return serviceDispatchIn(
+        getAppMan(),
+        5,
+        titleId
+    );
+}
+
+Result nsExtGetApplicationOccupiedSize(u64 titleId, u64* totalBytesOut) {
+    struct NsOccupiedSize {
+        struct {
+            u8 storageId;
+            u8 pad[7];
+            u64 appSize;
+            u64 patchSize;
+            u64 aocSize;
+        } entries[4];
+    };
+    static_assert(sizeof(NsOccupiedSize) == 128, "NsOccupiedSize must be 128 bytes");
+
+    NsOccupiedSize outSize{};
+    Result rc = serviceDispatchInOut(
+        getAppMan(),
+        26,
+        titleId,
+        outSize
+    );
+    if (R_SUCCEEDED(rc) && totalBytesOut) {
+        u64 sum = 0;
+        for (int i = 0; i < 4; ++i) {
+            sum += outSize.entries[i].appSize + outSize.entries[i].patchSize + outSize.entries[i].aocSize;
+        }
+        *totalBytesOut = sum;
+    }
+    return rc;
+}
+
+std::vector<InstalledTitleInfo> nsExtListInstalledTitles() {
+    std::vector<InstalledTitleInfo> out;
+    auto ctrl = std::make_unique<NsApplicationControlData>();
+    NsApplicationRecord batch[64]{};
+    s32 offset = 0;
+    s32 outCount = 0;
+
+    while (R_SUCCEEDED(nsListApplicationRecord(batch, 64, offset, &outCount)) && outCount > 0) {
+        for (s32 i = 0; i < outCount; ++i) {
+            u64 tid = batch[i].application_id;
+            char hexBuf[20]{};
+            std::snprintf(hexBuf, sizeof(hexBuf), "%016llx", static_cast<unsigned long long>(tid));
+
+            std::string titleName = hexBuf;
+            u64 actualSize = 0;
+            if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, tid, ctrl.get(), sizeof(NsApplicationControlData), &actualSize))) {
+                NacpLanguageEntry* langEntry = nullptr;
+                if (R_SUCCEEDED(nacpGetLanguageEntry(&ctrl->nacp, &langEntry)) && langEntry && langEntry->name[0] != '\0') {
+                    titleName = langEntry->name;
+                }
+            }
+
+            u64 occupied = 0;
+            nsExtGetApplicationOccupiedSize(tid, &occupied);
+
+            out.push_back({tid, hexBuf, std::move(titleName), occupied});
+        }
+        offset += outCount;
+        if (outCount < 64) break;
+    }
+
+    std::sort(out.begin(), out.end(), [](const InstalledTitleInfo& a, const InstalledTitleInfo& b) {
+        size_t n = std::min(a.name.size(), b.name.size());
+        for (size_t i = 0; i < n; ++i) {
+            unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a.name[i])));
+            unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b.name[i])));
+            if (ca != cb) return ca < cb;
+        }
+        return a.name.size() < b.name.size();
+    });
+
     return out;
 }
