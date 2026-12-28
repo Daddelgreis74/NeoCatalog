@@ -82,6 +82,8 @@ private:
     std::string detailError_;
     std::unordered_set<std::string> installedTitleIds_;
     std::vector<NcmContentMetaKey> detailInstalledMetas_;
+    uint64_t freeSdBytes_ = 0;
+    uint64_t freeNandBytes_ = 0;
 
     // Settings & Self-Update state
     AppConfig editCfg_;
@@ -116,6 +118,7 @@ private:
     const char* tr(const char* de, const char* en) const;
     std::string sortLabel() const;
     void refreshInstalledTitles();
+    void refreshFreeSpace();
     bool isGameInstalled(const std::string& titleId) const;
     bool isFileInstalled(const GameFile& f) const;
 

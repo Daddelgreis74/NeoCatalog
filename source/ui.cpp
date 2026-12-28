@@ -87,8 +87,24 @@ std::string AppUI::sortLabel() const {
     return std::string(tr("Release", "Release Date")) + arrow;
 }
 
+void AppUI::refreshFreeSpace() {
+    s64 sd = 0;
+    s64 nand = 0;
+    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &sd)) && sd > 0) {
+        freeSdBytes_ = static_cast<uint64_t>(sd);
+    } else {
+        freeSdBytes_ = 0;
+    }
+    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &nand)) && nand > 0) {
+        freeNandBytes_ = static_cast<uint64_t>(nand);
+    } else {
+        freeNandBytes_ = 0;
+    }
+}
+
 void AppUI::refreshInstalledTitles() {
     installedTitleIds_ = nsExtGetInstalledAppIds();
+    refreshFreeSpace();
 }
 
 bool AppUI::isGameInstalled(const std::string& titleId) const {
@@ -519,6 +535,7 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
     } else if (kDown & HidNpadButton_ZR) {
         openSortModal();
     } else if (kDown & HidNpadButton_Minus) {
+        refreshFreeSpace();
         editCfg_ = cfg_;
         selectedSetting_ = 0;
         settingsBanner_.clear();
@@ -810,17 +827,34 @@ void AppUI::renderHeader() {
             info += "  |  " + activeLanguage_;
         }
         info += "  |  " + sortLabel();
-        drawText(fontSmall_, truncateText(fontSmall_, info, 620), 370, 23, COL_MUTED);
+        uint64_t targetFree = (cfg_.installTarget == "nand") ? freeNandBytes_ : freeSdBytes_;
+        std::string targetTag = (cfg_.installTarget == "nand") ? "NAND" : "SD";
+        info += "  |  " + targetTag + " " + tr("frei: ", "free: ") + formatBytes(targetFree);
+        drawText(fontSmall_, truncateText(fontSmall_, info, 650), 370, 23, COL_MUTED);
 
         char pageBuf[64];
         std::snprintf(pageBuf, sizeof(pageBuf), "%s %d/%d  (%d)",
                       tr("Seite", "Page"), currentPage_, catalog_.totalPages, catalog_.total);
         drawText(fontBody_, pageBuf, SCREEN_W - 230, 21, COL_TEXT);
-    } else if (screen_ == Screen::Detail) {
-        drawText(fontHeading_, tr("Spieldetails & Downloads", "Game Details & Downloads"), 370, 20, COL_MUTED);
     } else {
-        std::string title = std::string(tr("Einstellungen", "Settings")) + "  (v" + APP_VERSION_STR + ")";
-        drawText(fontHeading_, title, 370, 20, COL_MUTED);
+        if (screen_ == Screen::Detail) {
+            drawText(fontHeading_, tr("Spieldetails & Downloads", "Game Details & Downloads"), 370, 20, COL_MUTED);
+        } else {
+            std::string title = std::string(tr("Einstellungen", "Settings")) + "  (v" + APP_VERSION_STR + ")";
+            drawText(fontHeading_, title, 370, 20, COL_MUTED);
+        }
+
+        uint64_t activeFree = (cfg_.installTarget == "nand") ? freeNandBytes_ : freeSdBytes_;
+        SDL_Color freeCol = COL_GREEN;
+        if (activeFree < (1ULL * 1024ULL * 1024ULL * 1024ULL)) {
+            freeCol = COL_RED;
+        } else if (activeFree < (4ULL * 1024ULL * 1024ULL * 1024ULL)) {
+            freeCol = COL_AMBER;
+        }
+
+        std::string spaceStr = "SD " + std::string(tr("frei: ", "free: ")) + formatBytes(freeSdBytes_) +
+            "  |  NAND: " + formatBytes(freeNandBytes_);
+        drawText(fontSmall_, spaceStr, SCREEN_W - 360, 23, freeCol);
     }
 }
 
