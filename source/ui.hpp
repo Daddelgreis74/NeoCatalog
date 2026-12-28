@@ -14,9 +14,13 @@
 #include <thread>
 #include <vector>
 
+#ifndef APP_VERSION_STR
+#define APP_VERSION_STR "1.1.0"
+#endif
+
 class AppUI {
 public:
-    AppUI(SDL_Renderer* renderer, AppConfig cfg);
+    AppUI(SDL_Renderer* renderer, AppConfig cfg, std::string nroPath);
     ~AppUI();
 
     bool initFonts();
@@ -29,13 +33,6 @@ private:
         Settings
     };
 
-    enum class SortMode {
-        ReleaseDesc = 0,
-        TitleAsc,
-        SizeDesc,
-        RatingDesc
-    };
-
     struct CoverReady {
         std::string titleId;
         std::string localPath;
@@ -43,6 +40,7 @@ private:
 
     SDL_Renderer* renderer_ = nullptr;
     AppConfig cfg_;
+    std::string nroPath_;
     PadState pad_{};
 
     TTF_Font* fontTitle_ = nullptr;
@@ -59,13 +57,21 @@ private:
     int selectedCard_ = 0;
     std::string searchQuery_;
     std::string activeCategory_;
-    SortMode sortMode_ = SortMode::ReleaseDesc;
+    std::string activeLanguage_;
+    std::string sortBy_ = "release_date";
+    std::string sortOrder_ = "desc";
     bool loadingCatalog_ = false;
 
-    // Filter modal
+    // Filter modal (Categories & Languages)
     bool showFilterModal_ = false;
+    int filterTab_ = 0; // 0 = Categories, 1 = Languages
     std::vector<std::string> filterCategories_;
+    std::vector<std::string> filterLanguages_;
     int selectedFilterIdx_ = 0;
+
+    // Sort modal
+    bool showSortModal_ = false;
+    int selectedSortIdx_ = 0;
 
     // Detail state
     GameDetails details_;
@@ -73,11 +79,14 @@ private:
     bool loadingDetails_ = false;
     std::string detailError_;
 
-    // Settings state
+    // Settings & Self-Update state
     AppConfig editCfg_;
     int selectedSetting_ = 0;
     std::string settingsBanner_;
     bool settingsBannerOk_ = true;
+    bool showUpdateModal_ = false;
+    UpdateInfo updateInfo_;
+    bool isSelfUpdateDownload_ = false;
 
     // Download state
     DownloadState downloadState_;
@@ -100,14 +109,14 @@ private:
 
     // Helpers
     const char* tr(const char* de, const char* en) const;
-    std::string sortByParam() const;
-    std::string sortOrderParam() const;
     std::string sortLabel() const;
 
     void loadCatalogPage(int page);
     void openGameDetails(const std::string& titleId);
     void openFilterModal();
+    void openSortModal();
     void startDownload(const GameFile& file);
+    void startSelfUpdate();
     void joinDownloadThread();
 
     void startCoverWorker();
@@ -121,8 +130,10 @@ private:
     void handleInput();
     void handleCatalogInput(u64 kDown, u64 dirPress);
     void handleFilterInput(u64 kDown, u64 dirPress);
+    void handleSortInput(u64 kDown, u64 dirPress);
     void handleDetailInput(u64 kDown, u64 dirPress);
     void handleSettingsInput(u64 kDown, u64 dirPress);
+    void handleUpdateInput(u64 kDown);
     void handleDownloadInput(u64 kDown);
 
     void render();
@@ -130,8 +141,10 @@ private:
     void renderFooter(const std::string& hints);
     void renderCatalog();
     void renderFilterModal();
+    void renderSortModal();
     void renderDetail();
     void renderSettings();
+    void renderUpdateModal();
     void renderDownloadModal();
 
     void drawRect(int x, int y, int w, int h, SDL_Color c);

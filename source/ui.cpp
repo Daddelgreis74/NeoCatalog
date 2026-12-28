@@ -30,8 +30,11 @@ constexpr SDL_Color COL_OVERLAY     = {5, 10, 20, 210};
 
 } // namespace
 
-AppUI::AppUI(SDL_Renderer* renderer, AppConfig cfg)
-    : renderer_(renderer), cfg_(std::move(cfg)) {
+AppUI::AppUI(SDL_Renderer* renderer, AppConfig cfg, std::string nroPath)
+    : renderer_(renderer), cfg_(std::move(cfg)), nroPath_(std::move(nroPath)) {
+    if (nroPath_.size() < 4 || nroPath_.substr(nroPath_.size() - 4) != ".nro") {
+        nroPath_ = "sdmc:/switch/Gamestore/Gamestore.nro";
+    }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad_);
     startCoverWorker();
@@ -74,28 +77,12 @@ const char* AppUI::tr(const char* de, const char* en) const {
     return (cfg_.language == "de") ? de : en;
 }
 
-std::string AppUI::sortByParam() const {
-    switch (sortMode_) {
-        case SortMode::TitleAsc: return "title";
-        case SortMode::SizeDesc: return "size";
-        case SortMode::RatingDesc: return "rating";
-        case SortMode::ReleaseDesc:
-        default: return "release_date";
-    }
-}
-
-std::string AppUI::sortOrderParam() const {
-    return (sortMode_ == SortMode::TitleAsc) ? "asc" : "desc";
-}
-
 std::string AppUI::sortLabel() const {
-    switch (sortMode_) {
-        case SortMode::TitleAsc: return tr("Titel A-Z", "Title A-Z");
-        case SortMode::SizeDesc: return tr("Größe", "Size");
-        case SortMode::RatingDesc: return tr("Bewertung", "Rating");
-        case SortMode::ReleaseDesc:
-        default: return tr("Neueste", "Newest");
-    }
+    std::string arrow = (sortOrder_ == "asc") ? " ^" : " v";
+    if (sortBy_ == "title") return std::string(tr("Alphabetisch", "Alphabetical")) + arrow;
+    if (sortBy_ == "size") return std::string(tr("Dateigröße", "File Size")) + arrow;
+    if (sortBy_ == "rating") return std::string(tr("Bewertung", "User Rating")) + arrow;
+    return std::string(tr("Release", "Release Date")) + arrow;
 }
 
 void AppUI::run() {
@@ -118,8 +105,9 @@ void AppUI::loadCatalogPage(int page) {
         CARDS_PER_PAGE,
         searchQuery_,
         activeCategory_,
-        sortByParam(),
-        sortOrderParam()
+        activeLanguage_,
+        sortBy_,
+        sortOrder_
     );
     catalog_ = std::move(next);
     currentPage_ = catalog_.page;
@@ -152,15 +140,25 @@ void AppUI::openGameDetails(const std::string& titleId) {
 
 void AppUI::openFilterModal() {
     filterCategories_.clear();
-    filterCategories_.push_back(""); // "All"
-    std::vector<std::string> fetched;
+    filterCategories_.push_back("");
+    filterLanguages_.clear();
+    filterLanguages_.push_back("");
+
+    std::vector<std::string> fetchedCats;
+    std::vector<std::string> fetchedLangs;
     std::string err;
-    if (ApiClient::fetchTaxonomy(cfg_, fetched, err) && !fetched.empty()) {
-        for (const auto& c : fetched) filterCategories_.push_back(c);
-    } else {
+    if (ApiClient::fetchTaxonomy(cfg_, fetchedCats, fetchedLangs, err)) {
+        for (const auto& c : fetchedCats) filterCategories_.push_back(c);
+        for (const auto& l : fetchedLangs) filterLanguages_.push_back(l);
+    }
+    if (filterCategories_.size() <= 1) {
         for (const auto& c : catalog_.availableCategories) filterCategories_.push_back(c);
     }
+    if (filterLanguages_.size() <= 1) {
+        for (const auto& l : catalog_.availableLanguages) filterLanguages_.push_back(l);
+    }
 
+    filterTab_ = 0;
     selectedFilterIdx_ = 0;
     for (size_t i = 0; i < filterCategories_.size(); ++i) {
         if (filterCategories_[i] == activeCategory_) {
@@ -169,6 +167,14 @@ void AppUI::openFilterModal() {
         }
     }
     showFilterModal_ = true;
+}
+
+void AppUI::openSortModal() {
+    if (sortBy_ == "title") selectedSortIdx_ = 1;
+    else if (sortBy_ == "size") selectedSortIdx_ = 2;
+    else if (sortBy_ == "rating") selectedSortIdx_ = 3;
+    else selectedSortIdx_ = 0;
+    showSortModal_ = true;
 }
 
 void AppUI::startDownload(const GameFile& file) {
@@ -189,6 +195,7 @@ void AppUI::startDownload(const GameFile& file) {
         downloadState_.errorMessage.clear();
     }
 
+    isSelfUpdateDownload_ = false;
     showDownloadModal_ = true;
     AppConfig cfgCopy = cfg_;
     std::string dbKeyCopy = file.dbKey;
@@ -196,6 +203,35 @@ void AppUI::startDownload(const GameFile& file) {
 
     downloadThread_ = std::thread([this, cfgCopy, dbKeyCopy, fileNameCopy]() {
         ApiClient::downloadGameFile(cfgCopy, dbKeyCopy, fileNameCopy, downloadState_, downloadCancel_);
+    });
+}
+
+void AppUI::startSelfUpdate() {
+    joinDownloadThread();
+    downloadCancel_.store(false);
+
+    {
+        std::lock_guard<std::mutex> lock(downloadState_.mutex);
+        downloadState_.active = true;
+        downloadState_.finished = false;
+        downloadState_.success = false;
+        downloadState_.cancelled = false;
+        downloadState_.fileName = "Gamestore.nro v" + updateInfo_.latestVersion;
+        downloadState_.destPath = nroPath_;
+        downloadState_.downloadedBytes = 0;
+        downloadState_.totalBytes = updateInfo_.assetSize;
+        downloadState_.speedBytesPerSec = 0.0;
+        downloadState_.errorMessage.clear();
+    }
+
+    isSelfUpdateDownload_ = true;
+    showUpdateModal_ = false;
+    showDownloadModal_ = true;
+
+    std::string urlCopy = updateInfo_.downloadUrl;
+    std::string pathCopy = nroPath_;
+    downloadThread_ = std::thread([this, urlCopy, pathCopy]() {
+        ApiClient::downloadSelfUpdate(urlCopy, pathCopy, downloadState_, downloadCancel_);
     });
 }
 
@@ -326,6 +362,14 @@ void AppUI::handleInput() {
         handleDownloadInput(kDown);
         return;
     }
+    if (showUpdateModal_) {
+        handleUpdateInput(kDown);
+        return;
+    }
+    if (showSortModal_) {
+        handleSortInput(kDown, dirPress);
+        return;
+    }
     if (showFilterModal_) {
         handleFilterInput(kDown, dirPress);
         return;
@@ -375,9 +419,10 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
             loadCatalogPage(1);
         }
     } else if (kDown & HidNpadButton_ZL) {
-        if (!searchQuery_.empty() || !activeCategory_.empty()) {
+        if (!searchQuery_.empty() || !activeCategory_.empty() || !activeLanguage_.empty()) {
             searchQuery_.clear();
             activeCategory_.clear();
+            activeLanguage_.clear();
             loadCatalogPage(1);
         } else {
             loadCatalogPage(currentPage_);
@@ -385,9 +430,7 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
     } else if (kDown & HidNpadButton_X) {
         openFilterModal();
     } else if (kDown & HidNpadButton_ZR) {
-        int next = (static_cast<int>(sortMode_) + 1) % 4;
-        sortMode_ = static_cast<SortMode>(next);
-        loadCatalogPage(1);
+        openSortModal();
     } else if (kDown & HidNpadButton_Minus) {
         editCfg_ = cfg_;
         selectedSetting_ = 0;
@@ -397,7 +440,22 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
 }
 
 void AppUI::handleFilterInput(u64 kDown, u64 dirPress) {
-    int count = static_cast<int>(filterCategories_.size());
+    if (kDown & (HidNpadButton_L | HidNpadButton_R)) {
+        filterTab_ = (filterTab_ == 0) ? 1 : 0;
+        const auto& list = (filterTab_ == 0) ? filterCategories_ : filterLanguages_;
+        const std::string& active = (filterTab_ == 0) ? activeCategory_ : activeLanguage_;
+        selectedFilterIdx_ = 0;
+        for (size_t i = 0; i < list.size(); ++i) {
+            if (list[i] == active) {
+                selectedFilterIdx_ = static_cast<int>(i);
+                break;
+            }
+        }
+        return;
+    }
+
+    const auto& list = (filterTab_ == 0) ? filterCategories_ : filterLanguages_;
+    int count = static_cast<int>(list.size());
     if (count > 0) {
         if (dirPress & HidNpadButton_AnyDown) {
             selectedFilterIdx_ = (selectedFilterIdx_ + 1) % count;
@@ -408,12 +466,42 @@ void AppUI::handleFilterInput(u64 kDown, u64 dirPress) {
 
     if (kDown & HidNpadButton_A) {
         if (selectedFilterIdx_ >= 0 && selectedFilterIdx_ < count) {
-            activeCategory_ = filterCategories_[selectedFilterIdx_];
+            if (filterTab_ == 0) activeCategory_ = list[selectedFilterIdx_];
+            else activeLanguage_ = list[selectedFilterIdx_];
         }
         showFilterModal_ = false;
         loadCatalogPage(1);
     } else if (kDown & (HidNpadButton_B | HidNpadButton_X)) {
         showFilterModal_ = false;
+    }
+}
+
+void AppUI::handleSortInput(u64 kDown, u64 dirPress) {
+    constexpr int SORT_ROWS = 5;
+    if (dirPress & HidNpadButton_AnyDown) {
+        selectedSortIdx_ = (selectedSortIdx_ + 1) % SORT_ROWS;
+    } else if (dirPress & HidNpadButton_AnyUp) {
+        selectedSortIdx_ = (selectedSortIdx_ - 1 + SORT_ROWS) % SORT_ROWS;
+    }
+
+    if (kDown & (HidNpadButton_L | HidNpadButton_R | HidNpadButton_Y)) {
+        sortOrder_ = (sortOrder_ == "desc") ? "asc" : "desc";
+        return;
+    }
+
+    if (kDown & HidNpadButton_A) {
+        if (selectedSortIdx_ == 4) {
+            sortOrder_ = (sortOrder_ == "desc") ? "asc" : "desc";
+            return;
+        }
+        if (selectedSortIdx_ == 0) sortBy_ = "release_date";
+        else if (selectedSortIdx_ == 1) sortBy_ = "title";
+        else if (selectedSortIdx_ == 2) sortBy_ = "size";
+        else if (selectedSortIdx_ == 3) sortBy_ = "rating";
+        showSortModal_ = false;
+        loadCatalogPage(1);
+    } else if (kDown & (HidNpadButton_B | HidNpadButton_ZR)) {
+        showSortModal_ = false;
     }
 }
 
@@ -437,7 +525,7 @@ void AppUI::handleDetailInput(u64 kDown, u64 dirPress) {
 }
 
 void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
-    constexpr int NUM_ROWS = 7;
+    constexpr int NUM_ROWS = 8;
     if (dirPress & HidNpadButton_AnyDown) {
         selectedSetting_ = (selectedSetting_ + 1) % NUM_ROWS;
     } else if (dirPress & HidNpadButton_AnyUp) {
@@ -484,19 +572,46 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 }
                 break;
             }
-            case 5:
+            case 5: {
+                settingsBannerOk_ = true;
+                settingsBanner_ = tr("Suche nach Updates auf GitHub...", "Checking GitHub for updates...");
+                render();
+
+                updateInfo_ = ApiClient::checkForUpdate(APP_VERSION_STR);
+                if (!updateInfo_.error.empty()) {
+                    settingsBannerOk_ = false;
+                    settingsBanner_ = std::string(tr("Update-Prüfung: ", "Update check: ")) + updateInfo_.error;
+                } else if (!updateInfo_.available) {
+                    settingsBannerOk_ = true;
+                    settingsBanner_ = std::string("Gamestore v") + updateInfo_.currentVersion +
+                        tr(" ist aktuell!", " is up to date!");
+                } else {
+                    settingsBanner_.clear();
+                    showUpdateModal_ = true;
+                }
+                break;
+            }
+            case 6:
                 clearCoverCache();
                 clearTextureCache();
                 settingsBannerOk_ = true;
                 settingsBanner_ = tr("Cover-Cache geleert.", "Cover cache cleared.");
                 break;
-            case 6:
+            case 7:
                 cfg_ = editCfg_;
                 saveConfig(cfg_);
                 screen_ = Screen::Catalog;
                 loadCatalogPage(1);
                 break;
         }
+    }
+}
+
+void AppUI::handleUpdateInput(u64 kDown) {
+    if (kDown & HidNpadButton_A) {
+        startSelfUpdate();
+    } else if (kDown & HidNpadButton_B) {
+        showUpdateModal_ = false;
     }
 }
 
@@ -540,6 +655,12 @@ void AppUI::render() {
     if (showFilterModal_) {
         renderFilterModal();
     }
+    if (showSortModal_) {
+        renderSortModal();
+    }
+    if (showUpdateModal_) {
+        renderUpdateModal();
+    }
     if (showDownloadModal_) {
         renderDownloadModal();
     }
@@ -557,15 +678,19 @@ void AppUI::renderHeader() {
     drawText(fontTitle_, "Gamestore", 72, 16, COL_TEXT);
 
     if (screen_ == Screen::Catalog) {
-        std::string info = cfg_.serverUrl;
+        std::string info = std::to_string(catalog_.totalGamesInLibrary) + " " +
+            tr("Spiele", "Games") + " • " + formatBytes(catalog_.totalLibrarySizeBytes);
         if (!searchQuery_.empty()) {
             info += "  |  " + std::string(tr("Suche: ", "Search: ")) + "\"" + searchQuery_ + "\"";
         }
         if (!activeCategory_.empty()) {
             info += "  |  " + activeCategory_;
         }
+        if (!activeLanguage_.empty()) {
+            info += "  |  " + activeLanguage_;
+        }
         info += "  |  " + sortLabel();
-        drawText(fontSmall_, truncateText(fontSmall_, info, 680), 250, 23, COL_MUTED);
+        drawText(fontSmall_, truncateText(fontSmall_, info, 720), 235, 23, COL_MUTED);
 
         char pageBuf[64];
         std::snprintf(pageBuf, sizeof(pageBuf), "%s %d/%d  (%d)",
@@ -574,7 +699,8 @@ void AppUI::renderHeader() {
     } else if (screen_ == Screen::Detail) {
         drawText(fontHeading_, tr("Spieldetails & Downloads", "Game Details & Downloads"), 260, 20, COL_MUTED);
     } else {
-        drawText(fontHeading_, tr("Einstellungen", "Settings"), 260, 20, COL_MUTED);
+        std::string title = std::string(tr("Einstellungen", "Settings")) + "  (v" + APP_VERSION_STR + ")";
+        drawText(fontHeading_, title, 260, 20, COL_MUTED);
     }
 }
 
@@ -669,43 +795,94 @@ void AppUI::renderCatalog() {
     }
 
     renderFooter(tr(
-        "[A] Details  [Y] Suche  [X] Kategorie  [ZR] Sortieren  [L/R] Seite  [ZL] Reset  [-] Settings  [+] Exit",
-        "[A] Details  [Y] Search  [X] Category  [ZR] Sort  [L/R] Page  [ZL] Reset  [-] Settings  [+] Exit"
+        "[A] Details  [Y] Suche  [X] Filter  [ZR] Sortierung  [L/R] Seite  [ZL] Reset  [-] Settings  [+] Exit",
+        "[A] Details  [Y] Search  [X] Filter  [ZR] Sort  [L/R] Page  [ZL] Reset  [-] Settings  [+] Exit"
     ));
 }
 
 void AppUI::renderFilterModal() {
     drawRect(0, 0, SCREEN_W, SCREEN_H, COL_OVERLAY);
-    const int mx = 360;
-    const int my = 90;
-    const int mw = 560;
-    const int mh = 540;
+    const int mx = 340;
+    const int my = 80;
+    const int mw = 600;
+    const int mh = 560;
     drawRect(mx, my, mw, mh, COL_SURFACE);
     drawRectOutline(mx, my, mw, mh, COL_ACCENT, 2);
 
-    drawText(fontHeading_, tr("Kategorie wählen", "Select Category"), mx + 24, my + 20, COL_TEXT);
+    // Tab headers: Categories | Languages
+    drawRect(mx + 20, my + 16, 270, 40, filterTab_ == 0 ? COL_ACCENT : COL_HEADER);
+    drawText(fontBody_, tr("Kategorien", "Categories"), mx + 100, my + 25, COL_TEXT);
+    drawRect(mx + 310, my + 16, 270, 40, filterTab_ == 1 ? COL_ACCENT : COL_HEADER);
+    drawText(fontBody_, tr("Sprachen", "Languages"), mx + 395, my + 25, COL_TEXT);
 
-    const int listY = my + 66;
+    const auto& list = (filterTab_ == 0) ? filterCategories_ : filterLanguages_;
+    const std::string& allLabel = (filterTab_ == 0)
+        ? std::string(tr("Alle Kategorien", "All Categories"))
+        : std::string(tr("Alle Sprachen", "All Languages"));
+
+    const int listY = my + 72;
     const int visibleRows = 11;
     int startIdx = 0;
     if (selectedFilterIdx_ >= visibleRows) {
         startIdx = selectedFilterIdx_ - visibleRows + 1;
     }
 
-    for (int r = 0; r < visibleRows && (startIdx + r) < static_cast<int>(filterCategories_.size()); ++r) {
+    for (int r = 0; r < visibleRows && (startIdx + r) < static_cast<int>(list.size()); ++r) {
         int idx = startIdx + r;
         int ry = listY + r * 38;
         bool sel = (idx == selectedFilterIdx_);
         if (sel) {
             drawRect(mx + 20, ry, mw - 40, 34, COL_ACCENT);
         }
-        std::string label = filterCategories_[idx].empty()
-            ? std::string(tr("Alle Kategorien", "All Categories"))
-            : filterCategories_[idx];
+        std::string label = list[idx].empty() ? allLabel : list[idx];
         drawText(fontBody_, label, mx + 32, ry + 6, COL_TEXT);
     }
 
-    drawText(fontSmall_, tr("[A] Übernehmen   [B] Abbrechen", "[A] Apply   [B] Cancel"), mx + 24, my + mh - 34, COL_MUTED);
+    drawText(fontSmall_, tr("[A] Übernehmen   [L/R] Tab wechseln   [B] Abbrechen",
+                            "[A] Apply   [L/R] Switch Tab   [B] Cancel"),
+             mx + 24, my + mh - 34, COL_MUTED);
+}
+
+void AppUI::renderSortModal() {
+    drawRect(0, 0, SCREEN_W, SCREEN_H, COL_OVERLAY);
+    const int mx = 360;
+    const int my = 150;
+    const int mw = 560;
+    const int mh = 400;
+    drawRect(mx, my, mw, mh, COL_SURFACE);
+    drawRectOutline(mx, my, mw, mh, COL_ACCENT, 2);
+
+    drawText(fontHeading_, tr("Katalog sortieren", "Sort Catalog"), mx + 24, my + 20, COL_TEXT);
+
+    struct SortOption {
+        std::string key;
+        std::string label;
+    };
+    std::vector<SortOption> opts = {
+        {"release_date", tr("Veröffentlichungsdatum", "Release Date")},
+        {"title",        tr("Alphabetisch (A-Z)", "Alphabetical (A-Z)")},
+        {"size",         tr("Dateigröße", "File Size")},
+        {"rating",       tr("Bewertung", "User Rating")},
+        {"_order",       std::string(tr("Reihenfolge: ", "Order: ")) +
+                         (sortOrder_ == "desc" ? tr("Absteigend (Desc)", "Descending (Desc)")
+                                               : tr("Aufsteigend (Asc)", "Ascending (Asc)"))}
+    };
+
+    for (size_t i = 0; i < opts.size(); ++i) {
+        int ry = my + 72 + static_cast<int>(i) * 52;
+        bool sel = (static_cast<int>(i) == selectedSortIdx_);
+        bool isActive = (opts[i].key == sortBy_);
+        drawRect(mx + 24, ry, mw - 48, 44, sel ? COL_ACCENT : COL_HEADER);
+        if (isActive && !sel) {
+            drawRectOutline(mx + 24, ry, mw - 48, 44, COL_ACCENT, 2);
+        }
+        std::string text = (isActive ? "* " : "  ") + opts[i].label;
+        drawText(fontBody_, text, mx + 36, ry + 11, COL_TEXT);
+    }
+
+    drawText(fontSmall_, tr("[A] Auswählen   [L/R] Reihenfolge   [B] Abbrechen",
+                            "[A] Select   [L/R] Toggle Order   [B] Cancel"),
+             mx + 24, my + mh - 36, COL_MUTED);
 }
 
 void AppUI::renderDetail() {
@@ -804,27 +981,55 @@ void AppUI::renderSettings() {
         {tr("Sprache", "Language"), (editCfg_.language == "de") ? "Deutsch (de)" : "English (en)"},
         {tr("SSL-Zertifikat prüfen", "Verify SSL Certificate"), editCfg_.verifySsl ? tr("Ein", "On") : tr("Aus", "Off")},
         {tr("Verbindung testen", "Test Connection"), tr("Drücke [A] zum Testen", "Press [A] to test")},
+        {tr("Nach App-Update suchen", "Check for App Update"), std::string("v") + APP_VERSION_STR + tr("  ([A] prüfen)", "  ([A] check)")},
         {tr("Cover-Cache leeren", "Clear Cover Cache"), tr("Drücke [A] zum Leeren", "Press [A] to clear")},
         {tr("Speichern & Neu laden", "Save & Reload"), tr("Drücke [A] zum Speichern", "Press [A] to save")}
     };
 
     for (size_t i = 0; i < rows.size(); ++i) {
-        int ry = 100 + static_cast<int>(i) * 64;
+        int ry = 82 + static_cast<int>(i) * 58;
         bool sel = (static_cast<int>(i) == selectedSetting_);
-        drawRect(sx, ry, sw, 54, sel ? COL_SURFACE_ALT : COL_SURFACE);
-        drawRectOutline(sx, ry, sw, 54, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
-        drawText(fontBody_, rows[i].label, sx + 24, ry + 15, COL_TEXT);
-        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 15, sel ? COL_ACCENT : COL_MUTED);
+        drawRect(sx, ry, sw, 50, sel ? COL_SURFACE_ALT : COL_SURFACE);
+        drawRectOutline(sx, ry, sw, 50, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
+        drawText(fontBody_, rows[i].label, sx + 24, ry + 13, COL_TEXT);
+        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 13, sel ? COL_ACCENT : COL_MUTED);
     }
 
     if (!settingsBanner_.empty()) {
-        drawRect(sx, 570, sw, 52, COL_SURFACE);
-        drawRectOutline(sx, 570, sw, 52, settingsBannerOk_ ? COL_GREEN : COL_RED, 2);
-        drawText(fontBody_, truncateText(fontBody_, settingsBanner_, sw - 40), sx + 20, 585, settingsBannerOk_ ? COL_GREEN : COL_RED);
+        drawRect(sx, 560, sw, 50, COL_SURFACE);
+        drawRectOutline(sx, 560, sw, 50, settingsBannerOk_ ? COL_GREEN : COL_RED, 2);
+        drawText(fontBody_, truncateText(fontBody_, settingsBanner_, sw - 40), sx + 20, 573, settingsBannerOk_ ? COL_GREEN : COL_RED);
     }
 
     renderFooter(tr("[A] Bearbeiten / Ausführen   [B] Abbrechen   [+] Beenden",
                     "[A] Edit / Execute   [B] Cancel   [+] Exit"));
+}
+
+void AppUI::renderUpdateModal() {
+    drawRect(0, 0, SCREEN_W, SCREEN_H, COL_OVERLAY);
+    const int mx = 220;
+    const int my = 150;
+    const int mw = 840;
+    const int mh = 400;
+
+    drawRect(mx, my, mw, mh, COL_SURFACE);
+    drawRectOutline(mx, my, mw, mh, COL_ACCENT, 2);
+
+    drawText(fontTitle_, tr("App-Update verfügbar!", "App Update Available!"), mx + 32, my + 28, COL_GREEN);
+
+    std::string verLine = "v" + updateInfo_.currentVersion + "  ->  v" + updateInfo_.latestVersion +
+        "   (" + formatBytes(updateInfo_.assetSize) + ")";
+    drawText(fontHeading_, verLine, mx + 32, my + 74, COL_TEXT);
+    drawText(fontSmall_, std::string(tr("Ziel: ", "Target: ")) + nroPath_, mx + 32, my + 108, COL_MUTED);
+
+    std::string notes = updateInfo_.releaseNotes.empty()
+        ? tr("Keine Release-Notes vorhanden.", "No release notes provided.")
+        : updateInfo_.releaseNotes;
+    drawWrappedText(fontBody_, notes, mx + 32, my + 148, mw - 64, 7, COL_TEXT);
+
+    drawText(fontBody_, tr("[A] Update jetzt installieren   [B] Später",
+                           "[A] Install update now   [B] Later"),
+             mx + 32, my + mh - 48, COL_ACCENT);
 }
 
 void AppUI::renderDownloadModal() {
@@ -859,7 +1064,9 @@ void AppUI::renderDownloadModal() {
     SDL_Color titleCol = COL_TEXT;
     if (finished) {
         if (success) {
-            title = tr("Download abgeschlossen!", "Download complete!");
+            title = isSelfUpdateDownload_
+                ? tr("Update installiert! Bitte App neu starten.", "Update installed! Please restart the app.")
+                : tr("Download abgeschlossen!", "Download complete!");
             titleCol = COL_GREEN;
         } else if (cancelled) {
             title = tr("Download abgebrochen.", "Download cancelled.");

@@ -67,3 +67,13 @@ struct DownloadState {
     double speedBytesPerSec = 0.0;
     std::string errorMessage;
 };
+
+struct UpdateInfo {
+    bool available = false;
+    std::string currentVersion;
+    std::string latestVersion;
+    std::string downloadUrl;
+    std::string releaseNotes;
+    uint64_t assetSize = 0;
+    std::string error;
+};

@@ -199,6 +199,7 @@ CatalogPage ApiClient::fetchCatalog(
     int limit,
     const std::string& search,
     const std::string& category,
+    const std::string& language,
     const std::string& sortBy,
     const std::string& sortOrder
 ) {
@@ -221,6 +222,9 @@ CatalogPage ApiClient::fetchCatalog(
     }
     if (!category.empty()) {
         url += "&c=" + urlEncode(curl, category);
+    }
+    if (!language.empty()) {
+        url += "&l=" + urlEncode(curl, language);
     }
     curl_easy_cleanup(curl);
 
@@ -324,6 +328,7 @@ bool ApiClient::fetchGameDetails(
 bool ApiClient::fetchTaxonomy(
     const AppConfig& cfg,
     std::vector<std::string>& categoriesOut,
+    std::vector<std::string>& languagesOut,
     std::string& errorOut
 ) {
     std::string url = cfg.serverUrl + "/api/taxonomy";
@@ -342,6 +347,7 @@ bool ApiClient::fetchTaxonomy(
     }
 
     categoriesOut = jsonStringArray(root, "categories");
+    languagesOut = jsonStringArray(root, "languages");
     json_decref(root);
     return true;
 }
@@ -351,7 +357,7 @@ bool ApiClient::testConnection(
     int& totalGamesOut,
     std::string& errorOut
 ) {
-    CatalogPage page = fetchCatalog(cfg, 1, 1, "", "", "release_date", "desc");
+    CatalogPage page = fetchCatalog(cfg, 1, 1, "", "", "", "release_date", "desc");
     if (!page.error.empty()) {
         errorOut = page.error;
         return false;
@@ -549,6 +555,234 @@ bool ApiClient::downloadGameFile(
         state.finished = true;
         state.success = false;
         state.errorMessage = "Failed to rename .part file on SD card";
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.active = false;
+    state.finished = true;
+    state.success = true;
+    if (state.totalBytes > 0) {
+        state.downloadedBytes = state.totalBytes;
+    }
+    return true;
+}
+
+namespace {
+
+std::string stripLeadingV(const std::string& ver) {
+    if (!ver.empty() && (ver[0] == 'v' || ver[0] == 'V')) {
+        return ver.substr(1);
+    }
+    return ver;
+}
+
+void parseSemver(const std::string& ver, int& maj, int& min, int& pat) {
+    maj = 0;
+    min = 0;
+    pat = 0;
+    std::string clean = stripLeadingV(ver);
+    std::sscanf(clean.c_str(), "%d.%d.%d", &maj, &min, &pat);
+}
+
+bool isNewerSemver(const std::string& latest, const std::string& current) {
+    int lmaj, lmin, lpat;
+    int cmaj, cmin, cpat;
+    parseSemver(latest, lmaj, lmin, lpat);
+    parseSemver(current, cmaj, cmin, cpat);
+    if (lmaj != cmaj) return lmaj > cmaj;
+    if (lmin != cmin) return lmin > cmin;
+    return lpat > cpat;
+}
+
+} // namespace
+
+UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
+    UpdateInfo info;
+    info.currentVersion = stripLeadingV(currentVersion);
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        info.error = "Failed to initialize CURL";
+        return info;
+    }
+
+    std::string body;
+    char errBuf[CURL_ERROR_SIZE] = {0};
+    struct curl_slist* headers = nullptr;
+    headers = curl_slist_append(headers, "Accept: application/vnd.github+json");
+    std::string ua = "Gamestore-nro/" + info.currentVersion;
+
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, ua.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/repos/Daddelgreis74/Gamestore-nro/releases/latest");
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToStringCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+
+    if (res != CURLE_OK) {
+        info.error = (errBuf[0] != '\0') ? errBuf : curl_easy_strerror(res);
+        return info;
+    }
+    if (httpCode == 404) {
+        info.error = "No GitHub release published yet.";
+        return info;
+    }
+    if (httpCode < 200 || httpCode >= 300) {
+        info.error = "GitHub HTTP " + std::to_string(httpCode);
+        return info;
+    }
+
+    json_error_t jerr;
+    json_t* root = json_loads(body.c_str(), 0, &jerr);
+    if (!root || !json_is_object(root)) {
+        if (root) json_decref(root);
+        info.error = "Invalid JSON from GitHub";
+        return info;
+    }
+
+    info.latestVersion = stripLeadingV(jsonStr(root, "tag_name"));
+    info.releaseNotes = jsonStr(root, "body");
+
+    json_t* assets = json_object_get(root, "assets");
+    if (json_is_array(assets)) {
+        size_t idx;
+        json_t* asset;
+        json_array_foreach(assets, idx, asset) {
+            if (!json_is_object(asset)) continue;
+            std::string name = jsonStr(asset, "name");
+            if (name == "Gamestore.nro" || (name.size() > 4 && name.substr(name.size() - 4) == ".nro")) {
+                info.downloadUrl = jsonStr(asset, "browser_download_url");
+                info.assetSize = jsonU64(asset, "size");
+                if (name == "Gamestore.nro") break;
+            }
+        }
+    }
+
+    json_decref(root);
+
+    if (info.latestVersion.empty() || info.downloadUrl.empty()) {
+        info.error = "Release has no Gamestore.nro asset.";
+        return info;
+    }
+
+    info.available = isNewerSemver(info.latestVersion, info.currentVersion);
+    return info;
+}
+
+bool ApiClient::downloadSelfUpdate(
+    const std::string& url,
+    const std::string& targetNroPath,
+    DownloadState& state,
+    std::atomic<bool>& cancelFlag
+) {
+    size_t slash = targetNroPath.rfind('/');
+    if (slash != std::string::npos) {
+        ensureDirRecursive(targetNroPath.substr(0, slash));
+    }
+
+    std::string partPath = targetNroPath + ".part";
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.destPath = targetNroPath;
+    }
+
+    FILE* fp = std::fopen(partPath.c_str(), "wb");
+    if (!fp) {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.active = false;
+        state.finished = true;
+        state.success = false;
+        state.errorMessage = "Cannot write update file: " + partPath;
+        return false;
+    }
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        std::fclose(fp);
+        unlink(partPath.c_str());
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.active = false;
+        state.finished = true;
+        state.success = false;
+        state.errorMessage = "Failed to initialize CURL";
+        return false;
+    }
+
+    char errBuf[CURL_ERROR_SIZE] = {0};
+    FileWriteContext wctx{fp, false, 0};
+    ProgressContext pctx;
+    pctx.state = &state;
+    pctx.cancelFlag = &cancelFlag;
+    pctx.lastUpdate = std::chrono::steady_clock::now();
+
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Gamestore-nro/Updater");
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToFileCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &wctx);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, xferInfoCallback);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &pctx);
+    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_cleanup(curl);
+    std::fclose(fp);
+
+    if (cancelFlag.load()) {
+        unlink(partPath.c_str());
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.active = false;
+        state.finished = true;
+        state.success = false;
+        state.cancelled = true;
+        return false;
+    }
+
+    if (res != CURLE_OK || wctx.writeError || httpCode < 200 || httpCode >= 300 || !fileExistsNonEmpty(partPath)) {
+        unlink(partPath.c_str());
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.active = false;
+        state.finished = true;
+        state.success = false;
+        if (wctx.writeError) {
+            state.errorMessage = "SD write error: " + std::string(std::strerror(wctx.lastErrno));
+        } else if (res != CURLE_OK) {
+            state.errorMessage = (errBuf[0] != '\0') ? errBuf : curl_easy_strerror(res);
+        } else {
+            state.errorMessage = "GitHub HTTP " + std::to_string(httpCode);
+        }
+        return false;
+    }
+
+    unlink(targetNroPath.c_str());
+    if (std::rename(partPath.c_str(), targetNroPath.c_str()) != 0) {
+        unlink(partPath.c_str());
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.active = false;
+        state.finished = true;
+        state.success = false;
+        state.errorMessage = "Failed to replace Gamestore.nro on SD card";
         return false;
     }
 

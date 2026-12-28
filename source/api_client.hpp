@@ -15,6 +15,7 @@ public:
         int limit,
         const std::string& search,
         const std::string& category,
+        const std::string& language,
         const std::string& sortBy,
         const std::string& sortOrder
     );
@@ -29,6 +30,7 @@ public:
     static bool fetchTaxonomy(
         const AppConfig& cfg,
         std::vector<std::string>& categoriesOut,
+        std::vector<std::string>& languagesOut,
         std::string& errorOut
     );
 
@@ -48,6 +50,15 @@ public:
         const AppConfig& cfg,
         const std::string& dbKey,
         const std::string& fileName,
+        DownloadState& state,
+        std::atomic<bool>& cancelFlag
+    );
+
+    static UpdateInfo checkForUpdate(const std::string& currentVersion);
+
+    static bool downloadSelfUpdate(
+        const std::string& url,
+        const std::string& targetNroPath,
         DownloadState& state,
         std::atomic<bool>& cancelFlag
     );

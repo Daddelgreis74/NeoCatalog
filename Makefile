@@ -24,7 +24,7 @@ ROMFS		:=	romfs
 #---------------------------------------------------------------------------------
 APP_TITLE	:=	Gamestore
 APP_AUTHOR	:=	Daddelgreis74
-APP_VERSION	:=	1.0.0
+APP_VERSION	:=	1.1.0
 APP_ICON	:=	icon.jpg
 
 #---------------------------------------------------------------------------------
@@ -41,7 +41,7 @@ CFLAGS		:=	-g -Wall -O2 -ffunction-sections \
 				$(ARCH) $(DEFINES) \
 				$(shell $(PKG_CONFIG) --cflags SDL2_image SDL2_ttf sdl2 libcurl jansson)
 
-CFLAGS		+=	$(INCLUDE) -D__SWITCH__
+CFLAGS		+=	$(INCLUDE) -D__SWITCH__ -DAPP_VERSION_STR=\"$(APP_VERSION)\"
 
 CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
 

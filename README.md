@@ -7,9 +7,9 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für dein
 ## Features
 
 - **Modernes Dark-UI (SDL2, 1280×720):** Cover-Grid (4×2 pro Seite) mit lila Akzenten, flüssiger Navigation und Switch-Systemschrift.
-- **Katalog-Browsing & Suche:** Suche über die native Switch-Bildschirmtastatur (`Y`), Kategorie-Filter (`X`), Sortierung (`ZR`: Neueste / Titel / Größe / Bewertung) und Seitenwechsel (`L` / `R`).
+- **Katalog-Browsing, Filter & Sortierung:** Suche über die native Switch-Bildschirmtastatur (`Y`), Kategorie- & Sprachfilter mit Tabs (`X`, Tab-Wechsel mit `L`/`R`), Sortier-Menü wie im Web-Katalog (`ZR`: Veröffentlichungsdatum, Alphabetisch A-Z, Dateigröße, Bewertung + Aufsteigend/Absteigend) und Seitenwechsel (`L` / `R`).
 - **Spieldetails & Direkte SD-Downloads:** Zeigt Metadaten, Beschreibung, Base/Update/DLC-Dateien und lädt ausgewählte Dateien direkt über `/api/download/<dbKey>` auf die SD-Karte herunter – mit Live-Fortschrittsbalken, MB/s-Anzeige und Abbruchmöglichkeit (`B`).
-- **Persistente Einstellungen (`-`):** Server-URL, Download-Ordner, Sprache (`DE` / `EN`), SSL-Prüfung, Verbindungstest und Cover-Cache-Verwaltung direkt in der App konfigurierbar.
+- **Einstellungen & In-App Self-Update (`-`):** Server-URL, Download-Ordner, Sprache (`DE` / `EN`), SSL-Prüfung, Verbindungstest, Cover-Cache-Verwaltung sowie **direktes App-Update über GitHub Releases** (`Nach App-Update suchen`).
 
 ---
 
@@ -33,9 +33,9 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für dein
 | **A** | Spieldetails öffnen | Ausgewählte Datei herunterladen | Bearbeiten / Ausführen |
 | **B** | — | Zurück zum Katalog | Abbrechen / Zurück |
 | **Y** | Suche (Switch-Tastatur) | — | — |
-| **X** | Kategorie-Filter | — | — |
+| **X** | Filter-Menü (Kategorien & Sprachen) | — | — |
 | **L / R** | Vorherige / Nächste Seite | — | — |
-| **ZR** | Sortierung wechseln | — | — |
+| **ZR** | Sortier-Menü (Datum / A-Z / Größe / Bewertung + Asc/Desc) | — | — |
 | **ZL** | Filter zurücksetzen / Neu laden | — | — |
 | **- (Minus)** | Einstellungen öffnen | — | — |
 | **+ (Plus)** | App beenden | App beenden | App beenden |

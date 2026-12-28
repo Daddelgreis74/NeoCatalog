@@ -36,7 +36,11 @@ int main(int argc, char* argv[]) {
             AppConfig cfg;
             loadConfig(cfg);
 
-            AppUI ui(renderer, cfg);
+            std::string nroPath = (argc > 0 && argv[0] && argv[0][0] != '\0')
+                ? std::string(argv[0])
+                : "sdmc:/switch/Gamestore/Gamestore.nro";
+
+            AppUI ui(renderer, cfg, nroPath);
             if (ui.initFonts()) {
                 ui.run();
             }
