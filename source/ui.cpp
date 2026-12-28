@@ -430,6 +430,21 @@ void AppUI::handleInput() {
     }
 
     if (showDownloadModal_) {
+        bool autoCloseInstall = false;
+        if (isTitleInstall_) {
+            std::lock_guard<std::mutex> lock(downloadState_.mutex);
+            autoCloseInstall = downloadState_.finished && downloadState_.success;
+        }
+        if (autoCloseInstall) {
+            joinDownloadThread();
+            showDownloadModal_ = false;
+            refreshInstalledTitles();
+            if (screen_ == Screen::Detail) {
+                uint64_t tid = std::strtoull(details_.summary.titleId.c_str(), nullptr, 16);
+                detailInstalledMetas_ = (tid != 0) ? nsExtGetInstalledMetasForApp(tid) : std::vector<NcmContentMetaKey>{};
+            }
+            return;
+        }
         handleDownloadInput(kDown);
         return;
     }
