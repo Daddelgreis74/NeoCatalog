@@ -67,8 +67,7 @@ Beim ersten Start wird automatisch eine Konfigurationsdatei angelegt:
 ```json
 {
   "serverUrl": "http://192.168.178.xxx:30480",
-  "downloadDir": "sdmc:/switch/Switch-Game-Katalog
-/downloads",
+  "downloadDir": "sdmc:/switch/SwitchGameKatalog/downloads",
   "language": "de",
   "installTarget": "sd",
   "verifySsl": false
