@@ -1,6 +1,5 @@
-# Gamestore.nro
-
-Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für deinen selbstgehosteten [**switch-game-catalog**](https://github.com/Daddelgreis74/switch-game-catalog) Server.
+# Switch-Game-Katalog
+Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Switch-Game-Katalog`) für deinen selbstgehosteten [**switch-game-catalog**](https://github.com/Daddelgreis74/switch-game-catalog) Server.
 
 ---
 
@@ -15,7 +14,7 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`Gamestore.nro`) für dein
 
 ## Installation auf der Switch
 
-1. Lade `Gamestore.nro` aus den [GitHub Releases](../../releases) (oder aus den GitHub Actions Artifacts) herunter.
+1. Lade `Switch-Game-Katalog` aus den [GitHub Releases](../../releases) (oder aus den GitHub Actions Artifacts) herunter.
 2. Kopiere die Datei auf deine Switch-SD-Karte nach:
    ```text
    sdmc:/switch/Gamestore/Gamestore.nro
