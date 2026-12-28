@@ -663,10 +663,10 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
         json_array_foreach(assets, idx, asset) {
             if (!json_is_object(asset)) continue;
             std::string name = jsonStr(asset, "name");
-            if (name == "Gamestore.nro" || (name.size() > 4 && name.substr(name.size() - 4) == ".nro")) {
+            if (name == "SwitchGameKatalog.nro" || (name.size() > 4 && name.substr(name.size() - 4) == ".nro")) {
                 info.downloadUrl = jsonStr(asset, "browser_download_url");
                 info.assetSize = jsonU64(asset, "size");
-                if (name == "Gamestore.nro") break;
+                if (name == "SwitchGameKatalog.nro") break;
             }
         }
     }
@@ -674,7 +674,7 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
     json_decref(root);
 
     if (info.latestVersion.empty() || info.downloadUrl.empty()) {
-        info.error = "Release has no Gamestore.nro asset.";
+        info.error = "Release has no SwitchGameKatalog.nro asset.";
         return info;
     }
 
@@ -782,7 +782,7 @@ bool ApiClient::downloadSelfUpdate(
         state.active = false;
         state.finished = true;
         state.success = false;
-        state.errorMessage = "Failed to replace Gamestore.nro on SD card";
+        state.errorMessage = "Failed to replace SwitchGameKatalog.nro on SD card";
         return false;
     }
 

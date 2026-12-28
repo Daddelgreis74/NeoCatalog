@@ -26,7 +26,7 @@ int main(int argc, char* argv[]) {
         TTF_Init();
 
         SDL_Window* window = SDL_CreateWindow(
-            "Gamestore",
+            "Switch-Game-Katalog",
             SDL_WINDOWPOS_CENTERED,
             SDL_WINDOWPOS_CENTERED,
             1280,
@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
 
             std::string nroPath = (argc > 0 && argv[0] && argv[0][0] != '\0')
                 ? std::string(argv[0])
-                : "sdmc:/switch/Gamestore/Gamestore.nro";
+                : "sdmc:/switch/SwitchGameKatalog/SwitchGameKatalog.nro";
 
             AppUI ui(renderer, cfg, nroPath);
             if (ui.initFonts()) {

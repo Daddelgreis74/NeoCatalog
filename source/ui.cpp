@@ -35,7 +35,7 @@ constexpr SDL_Color COL_OVERLAY     = {5, 10, 20, 210};
 AppUI::AppUI(SDL_Renderer* renderer, AppConfig cfg, std::string nroPath)
     : renderer_(renderer), cfg_(std::move(cfg)), nroPath_(std::move(nroPath)) {
     if (nroPath_.size() < 4 || nroPath_.substr(nroPath_.size() - 4) != ".nro") {
-        nroPath_ = "sdmc:/switch/Gamestore/Gamestore.nro";
+        nroPath_ = "sdmc:/switch/SwitchGameKatalog/SwitchGameKatalog.nro";
     }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad_);
@@ -286,7 +286,7 @@ void AppUI::startSelfUpdate() {
         downloadState_.finished = false;
         downloadState_.success = false;
         downloadState_.cancelled = false;
-        downloadState_.fileName = "Gamestore.nro v" + updateInfo_.latestVersion;
+        downloadState_.fileName = "SwitchGameKatalog.nro v" + updateInfo_.latestVersion;
         downloadState_.destPath = nroPath_;
         downloadState_.downloadedBytes = 0;
         downloadState_.totalBytes = updateInfo_.assetSize;
@@ -676,7 +676,7 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                     settingsBanner_ = std::string(tr("Update-Prüfung: ", "Update check: ")) + updateInfo_.error;
                 } else if (!updateInfo_.available) {
                     settingsBannerOk_ = true;
-                    settingsBanner_ = std::string("Gamestore v") + updateInfo_.currentVersion +
+                    settingsBanner_ = std::string("Switch-Game-Katalog v") + updateInfo_.currentVersion +
                         tr(" ist aktuell!", " is up to date!");
                 } else {
                     settingsBanner_.clear();
@@ -779,8 +779,8 @@ void AppUI::renderHeader() {
 
     // Brand badge
     drawRect(24, 14, 36, 36, COL_ACCENT);
-    drawText(fontHeading_, "G", 34, 18, COL_TEXT);
-    drawText(fontTitle_, "Gamestore", 72, 16, COL_TEXT);
+    drawText(fontHeading_, "S", 33, 18, COL_TEXT);
+    drawText(fontTitle_, "Switch-Game-Katalog", 72, 16, COL_TEXT);
 
     if (screen_ == Screen::Catalog) {
         std::string info = std::to_string(catalog_.totalGamesInLibrary) + " " +
@@ -795,17 +795,17 @@ void AppUI::renderHeader() {
             info += "  |  " + activeLanguage_;
         }
         info += "  |  " + sortLabel();
-        drawText(fontSmall_, truncateText(fontSmall_, info, 720), 235, 23, COL_MUTED);
+        drawText(fontSmall_, truncateText(fontSmall_, info, 620), 370, 23, COL_MUTED);
 
         char pageBuf[64];
         std::snprintf(pageBuf, sizeof(pageBuf), "%s %d/%d  (%d)",
                       tr("Seite", "Page"), currentPage_, catalog_.totalPages, catalog_.total);
         drawText(fontBody_, pageBuf, SCREEN_W - 230, 21, COL_TEXT);
     } else if (screen_ == Screen::Detail) {
-        drawText(fontHeading_, tr("Spieldetails & Downloads", "Game Details & Downloads"), 260, 20, COL_MUTED);
+        drawText(fontHeading_, tr("Spieldetails & Downloads", "Game Details & Downloads"), 370, 20, COL_MUTED);
     } else {
         std::string title = std::string(tr("Einstellungen", "Settings")) + "  (v" + APP_VERSION_STR + ")";
-        drawText(fontHeading_, title, 260, 20, COL_MUTED);
+        drawText(fontHeading_, title, 370, 20, COL_MUTED);
     }
 }
 
