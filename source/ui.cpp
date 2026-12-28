@@ -4,9 +4,13 @@
 
 #include <SDL2/SDL_image.h>
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -28,7 +32,30 @@ constexpr SDL_Color COL_GREEN       = {16, 185, 129, 255};
 constexpr SDL_Color COL_BLUE        = {59, 130, 246, 255};
 constexpr SDL_Color COL_AMBER       = {245, 158, 11, 255};
 constexpr SDL_Color COL_RED         = {239, 68, 68, 255};
+constexpr SDL_Color COL_CYAN        = {34, 211, 238, 255};
 constexpr SDL_Color COL_OVERLAY     = {5, 10, 20, 210};
+
+bool deletePathRecursive(const std::string& path) {
+    struct stat st{};
+    if (lstat(path.c_str(), &st) != 0) return false;
+    if (!S_ISDIR(st.st_mode)) {
+        return unlink(path.c_str()) == 0;
+    }
+
+    DIR* dir = opendir(path.c_str());
+    if (!dir) return false;
+    struct dirent* ent;
+    while ((ent = readdir(dir)) != nullptr) {
+        std::string name = ent->d_name;
+        if (name == "." || name == "..") continue;
+        std::string child = path;
+        if (child.back() != '/') child.push_back('/');
+        child += name;
+        deletePathRecursive(child);
+    }
+    closedir(dir);
+    return rmdir(path.c_str()) == 0;
+}
 
 } // namespace
 
@@ -88,18 +115,131 @@ std::string AppUI::sortLabel() const {
 }
 
 void AppUI::refreshFreeSpace() {
-    s64 sd = 0;
-    s64 nand = 0;
-    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &sd)) && sd > 0) {
-        freeSdBytes_ = static_cast<uint64_t>(sd);
+    s64 sdFree = 0, sdTotal = 0;
+    s64 nandFree = 0, nandTotal = 0;
+    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &sdFree)) && sdFree > 0) {
+        freeSdBytes_ = static_cast<uint64_t>(sdFree);
     } else {
         freeSdBytes_ = 0;
     }
-    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &nand)) && nand > 0) {
-        freeNandBytes_ = static_cast<uint64_t>(nand);
+    if (R_SUCCEEDED(nsGetTotalSpaceSize(NcmStorageId_SdCard, &sdTotal)) && sdTotal > 0) {
+        totalSdBytes_ = static_cast<uint64_t>(sdTotal);
+    } else {
+        totalSdBytes_ = 0;
+    }
+
+    if (R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &nandFree)) && nandFree > 0) {
+        freeNandBytes_ = static_cast<uint64_t>(nandFree);
     } else {
         freeNandBytes_ = 0;
     }
+    if (R_SUCCEEDED(nsGetTotalSpaceSize(NcmStorageId_BuiltInUser, &nandTotal)) && nandTotal > 0) {
+        totalNandBytes_ = static_cast<uint64_t>(nandTotal);
+    } else {
+        totalNandBytes_ = 0;
+    }
+}
+
+void AppUI::refreshNetworkStatus() {
+    NifmInternetConnectionType connType{};
+    u32 wifiStrength = 0;
+    NifmInternetConnectionStatus connStatus{};
+    if (R_FAILED(nifmGetInternetConnectionStatus(&connType, &wifiStrength, &connStatus)) ||
+        connStatus != NifmInternetConnectionStatus_Connected) {
+        netStatusText_ = "Offline";
+        return;
+    }
+
+    u32 ipAddr = 0;
+    std::string ipStr = "0.0.0.0";
+    if (R_SUCCEEDED(nifmGetCurrentIpAddress(&ipAddr)) && ipAddr != 0) {
+        char buf[32]{};
+        std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u",
+                      ipAddr & 0xFF, (ipAddr >> 8) & 0xFF,
+                      (ipAddr >> 16) & 0xFF, (ipAddr >> 24) & 0xFF);
+        ipStr = buf;
+    }
+
+    if (connType == NifmInternetConnectionType_WiFi) {
+        int pct = 0;
+        if (wifiStrength >= 3) pct = 100;
+        else if (wifiStrength == 2) pct = 66;
+        else if (wifiStrength == 1) pct = 33;
+        netStatusText_ = "Wi-Fi " + std::to_string(pct) + "% | " + ipStr;
+    } else {
+        netStatusText_ = "LAN | " + ipStr;
+    }
+}
+
+void AppUI::openFileManager(const std::string& path) {
+    fmConfirmDelete_ = false;
+    fmStatusMsg_.clear();
+    loadFileManagerDir(path);
+    screen_ = Screen::FileManager;
+}
+
+void AppUI::loadFileManagerDir(const std::string& path) {
+    fmPath_ = path;
+    if (fmPath_.rfind("sdmc:/", 0) != 0) {
+        fmPath_ = "sdmc:/";
+    }
+    while (fmPath_.size() > 6 && fmPath_.back() == '/') {
+        fmPath_.pop_back();
+    }
+
+    fmEntries_.clear();
+    if (fmPath_ != "sdmc:/") {
+        fmEntries_.push_back({"..", true, 0});
+    }
+
+    DIR* dir = opendir(fmPath_.c_str());
+    if (!dir) {
+        fmSelectedIdx_ = 0;
+        fmStatusMsg_ = tr("Ordner konnte nicht geöffnet werden.", "Could not open directory.");
+        return;
+    }
+
+    std::vector<FsEntry> dirs;
+    std::vector<FsEntry> files;
+    struct dirent* ent;
+    while ((ent = readdir(dir)) != nullptr) {
+        std::string name = ent->d_name;
+        if (name == "." || name == "..") continue;
+        std::string full = fmPath_;
+        if (full.back() != '/') full.push_back('/');
+        full += name;
+
+        struct stat st{};
+        bool isDir = false;
+        uint64_t sz = 0;
+        if (stat(full.c_str(), &st) == 0) {
+            isDir = S_ISDIR(st.st_mode);
+            if (!isDir && st.st_size > 0) sz = static_cast<uint64_t>(st.st_size);
+        }
+        if (isDir) dirs.push_back({name, true, 0});
+        else files.push_back({name, false, sz});
+    }
+    closedir(dir);
+
+    auto ciLess = [](const FsEntry& a, const FsEntry& b) {
+        size_t n = std::min(a.name.size(), b.name.size());
+        for (size_t i = 0; i < n; ++i) {
+            unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a.name[i])));
+            unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b.name[i])));
+            if (ca != cb) return ca < cb;
+        }
+        return a.name.size() < b.name.size();
+    };
+    std::sort(dirs.begin(), dirs.end(), ciLess);
+    std::sort(files.begin(), files.end(), ciLess);
+
+    for (auto& d : dirs) fmEntries_.push_back(std::move(d));
+    for (auto& f : files) fmEntries_.push_back(std::move(f));
+
+    if (fmSelectedIdx_ >= static_cast<int>(fmEntries_.size())) {
+        fmSelectedIdx_ = fmEntries_.empty() ? 0 : static_cast<int>(fmEntries_.size()) - 1;
+    }
+    if (fmSelectedIdx_ < 0) fmSelectedIdx_ = 0;
 }
 
 void AppUI::refreshInstalledTitles() {
@@ -133,9 +273,16 @@ bool AppUI::isFileInstalled(const GameFile& f) const {
 
 void AppUI::run() {
     refreshInstalledTitles();
+    refreshNetworkStatus();
+    lastStatusRefreshMs_ = SDL_GetTicks64();
     loadCatalogPage(1);
 
     while (appletMainLoop() && !quit_) {
+        uint64_t now = SDL_GetTicks64();
+        if (now - lastStatusRefreshMs_ >= 5000) {
+            refreshNetworkStatus();
+            lastStatusRefreshMs_ = now;
+        }
         pumpReadyCovers();
         handleInput();
         render();
@@ -487,6 +634,9 @@ void AppUI::handleInput() {
         case Screen::Settings:
             handleSettingsInput(kDown, dirPress);
             break;
+        case Screen::FileManager:
+            handleFileManagerInput(kDown, dirPress);
+            break;
     }
 }
 
@@ -534,8 +684,11 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
         openFilterModal();
     } else if (kDown & HidNpadButton_ZR) {
         openSortModal();
+    } else if (kDown & HidNpadButton_StickR) {
+        openFileManager();
     } else if (kDown & HidNpadButton_Minus) {
         refreshFreeSpace();
+        refreshNetworkStatus();
         editCfg_ = cfg_;
         selectedSetting_ = 0;
         settingsBanner_.clear();
@@ -645,7 +798,7 @@ void AppUI::handleDetailInput(u64 kDown, u64 dirPress) {
 }
 
 void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
-    constexpr int NUM_ROWS = 9;
+    constexpr int NUM_ROWS = 10;
     if (dirPress & HidNpadButton_AnyDown) {
         selectedSetting_ = (selectedSetting_ + 1) % NUM_ROWS;
     } else if (dirPress & HidNpadButton_AnyUp) {
@@ -717,17 +870,126 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 break;
             }
             case 7:
+                openFileManager();
+                break;
+            case 8:
                 clearCoverCache();
                 clearTextureCache();
                 settingsBannerOk_ = true;
                 settingsBanner_ = tr("Cover-Cache geleert.", "Cover cache cleared.");
                 break;
-            case 8:
+            case 9:
                 cfg_ = editCfg_;
                 saveConfig(cfg_);
                 screen_ = Screen::Catalog;
                 loadCatalogPage(1);
                 break;
+        }
+    }
+}
+
+void AppUI::handleFileManagerInput(u64 kDown, u64 dirPress) {
+    if (fmConfirmDelete_) {
+        if (kDown & HidNpadButton_A) {
+            if (fmSelectedIdx_ >= 0 && fmSelectedIdx_ < static_cast<int>(fmEntries_.size())) {
+                const auto& e = fmEntries_[fmSelectedIdx_];
+                if (e.name != "..") {
+                    std::string target = fmPath_;
+                    if (target.back() != '/') target.push_back('/');
+                    target += e.name;
+                    if (deletePathRecursive(target)) {
+                        fmStatusMsg_ = std::string(tr("Gelöscht: ", "Deleted: ")) + e.name;
+                        refreshFreeSpace();
+                        loadFileManagerDir(fmPath_);
+                    } else {
+                        fmStatusMsg_ = std::string(tr("Fehler beim Löschen: ", "Failed to delete: ")) + e.name;
+                    }
+                }
+            }
+            fmConfirmDelete_ = false;
+        } else if (kDown & HidNpadButton_B) {
+            fmConfirmDelete_ = false;
+        }
+        return;
+    }
+
+    int count = static_cast<int>(fmEntries_.size());
+    if (count > 0) {
+        if (dirPress & HidNpadButton_AnyDown) {
+            fmSelectedIdx_ = (fmSelectedIdx_ + 1) % count;
+        } else if (dirPress & HidNpadButton_AnyUp) {
+            fmSelectedIdx_ = (fmSelectedIdx_ - 1 + count) % count;
+        }
+    }
+
+    auto goUp = [&]() {
+        if (fmPath_ == "sdmc:/") {
+            screen_ = Screen::Catalog;
+            return;
+        }
+        size_t slash = fmPath_.rfind('/');
+        std::string parent = (slash != std::string::npos && slash >= 6) ? fmPath_.substr(0, slash) : "sdmc:/";
+        if (parent.size() < 6) parent = "sdmc:/";
+        fmSelectedIdx_ = 0;
+        fmStatusMsg_.clear();
+        loadFileManagerDir(parent);
+    };
+
+    if (kDown & HidNpadButton_B) {
+        goUp();
+        return;
+    }
+
+    if ((kDown & HidNpadButton_A) && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < count) {
+        const auto& e = fmEntries_[fmSelectedIdx_];
+        if (e.name == "..") {
+            goUp();
+        } else if (e.isDir) {
+            std::string next = fmPath_;
+            if (next.back() != '/') next.push_back('/');
+            next += e.name;
+            fmSelectedIdx_ = 0;
+            fmStatusMsg_.clear();
+            loadFileManagerDir(next);
+        }
+        return;
+    }
+
+    if ((kDown & HidNpadButton_X) && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < count) {
+        if (fmEntries_[fmSelectedIdx_].name != "..") {
+            fmConfirmDelete_ = true;
+        }
+    } else if ((kDown & HidNpadButton_Y) && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < count) {
+        const auto& e = fmEntries_[fmSelectedIdx_];
+        if (e.name != "..") {
+            std::string newName;
+            if (showKeyboard(tr("Umbenennen", "Rename"), e.name, newName, 128) && !newName.empty() && newName != e.name) {
+                std::string oldFull = fmPath_;
+                if (oldFull.back() != '/') oldFull.push_back('/');
+                oldFull += e.name;
+                std::string newFull = fmPath_;
+                if (newFull.back() != '/') newFull.push_back('/');
+                newFull += sanitizeFileName(newName);
+                if (std::rename(oldFull.c_str(), newFull.c_str()) == 0) {
+                    fmStatusMsg_ = std::string(tr("Umbenannt in: ", "Renamed to: ")) + sanitizeFileName(newName);
+                    loadFileManagerDir(fmPath_);
+                } else {
+                    fmStatusMsg_ = tr("Umbenennen fehlgeschlagen.", "Rename failed.");
+                }
+            }
+        }
+    } else if (kDown & HidNpadButton_ZR) {
+        std::string folderName;
+        if (showKeyboard(tr("Neuer Ordner", "New Folder"), "", folderName, 128) && !folderName.empty()) {
+            std::string full = fmPath_;
+            if (full.back() != '/') full.push_back('/');
+            full += sanitizeFileName(folderName);
+            if (ensureDirRecursive(full)) {
+                fmStatusMsg_ = std::string(tr("Ordner erstellt: ", "Created folder: ")) + sanitizeFileName(folderName);
+                loadFileManagerDir(fmPath_);
+            } else {
+                fmStatusMsg_ = tr("Ordner konnte nicht erstellt werden.", "Could not create folder.");
+            }
         }
     }
 }
@@ -787,6 +1049,9 @@ void AppUI::render() {
         case Screen::Settings:
             renderSettings();
             break;
+        case Screen::FileManager:
+            renderFileManager();
+            break;
     }
 
     if (showFilterModal_) {
@@ -805,57 +1070,48 @@ void AppUI::render() {
     SDL_RenderPresent(renderer_);
 }
 
+void AppUI::drawStorageBar(int x, int y, int w, const std::string& label, uint64_t freeBytes, uint64_t totalBytes) {
+    drawText(fontSmall_, label, x, y, COL_TEXT);
+
+    const int barY = y + 24;
+    const int barH = 8;
+    drawRect(x, barY, w, barH, COL_SURFACE);
+    drawRectOutline(x, barY, w, barH, COL_MUTED, 1);
+
+    if (totalBytes > 0 && freeBytes <= totalBytes) {
+        double usedRatio = static_cast<double>(totalBytes - freeBytes) / static_cast<double>(totalBytes);
+        if (usedRatio < 0.0) usedRatio = 0.0;
+        if (usedRatio > 1.0) usedRatio = 1.0;
+        int fillW = static_cast<int>((w - 2) * usedRatio);
+        if (fillW > 0) {
+            SDL_Color fillCol = COL_CYAN;
+            if (usedRatio > 0.95) fillCol = COL_RED;
+            else if (usedRatio > 0.85) fillCol = COL_AMBER;
+            drawRect(x + 1, barY + 1, fillW, barH - 2, fillCol);
+        }
+    }
+}
+
 void AppUI::renderHeader() {
     drawRect(0, 0, SCREEN_W, 64, COL_HEADER);
     drawRect(0, 63, SCREEN_W, 2, COL_BORDER);
 
-    // Brand badge
-    drawRect(24, 14, 36, 36, COL_ACCENT);
-    drawText(fontHeading_, "S", 33, 18, COL_TEXT);
-    drawText(fontTitle_, "Switch-Game-Katalog", 72, 16, COL_TEXT);
-
-    if (screen_ == Screen::Catalog) {
-        std::string info = std::to_string(catalog_.totalGamesInLibrary) + " " +
-            tr("Spiele", "Games") + " • " + formatBytes(catalog_.totalLibrarySizeBytes);
-        if (!searchQuery_.empty()) {
-            info += "  |  " + std::string(tr("Suche: ", "Search: ")) + "\"" + searchQuery_ + "\"";
-        }
-        if (!activeCategory_.empty()) {
-            info += "  |  " + activeCategory_;
-        }
-        if (!activeLanguage_.empty()) {
-            info += "  |  " + activeLanguage_;
-        }
-        info += "  |  " + sortLabel();
-        uint64_t targetFree = (cfg_.installTarget == "nand") ? freeNandBytes_ : freeSdBytes_;
-        std::string targetTag = (cfg_.installTarget == "nand") ? "NAND" : "SD";
-        info += "  |  " + targetTag + " " + tr("frei: ", "free: ") + formatBytes(targetFree);
-        drawText(fontSmall_, truncateText(fontSmall_, info, 650), 370, 23, COL_MUTED);
-
-        char pageBuf[64];
-        std::snprintf(pageBuf, sizeof(pageBuf), "%s %d/%d  (%d)",
-                      tr("Seite", "Page"), currentPage_, catalog_.totalPages, catalog_.total);
-        drawText(fontBody_, pageBuf, SCREEN_W - 230, 21, COL_TEXT);
+    if (screen_ == Screen::FileManager) {
+        drawText(fontTitle_, tr("Datei-Manager", "File Manager"), 28, 16, COL_TEXT);
+        std::string relPath = (fmPath_.size() > 5) ? fmPath_.substr(5) : "/";
+        drawText(fontBody_, truncateText(fontBody_, relPath, 260), 255, 20, COL_MUTED);
     } else {
-        if (screen_ == Screen::Detail) {
-            drawText(fontHeading_, tr("Spieldetails & Downloads", "Game Details & Downloads"), 370, 20, COL_MUTED);
-        } else {
-            std::string title = std::string(tr("Einstellungen", "Settings")) + "  (v" + APP_VERSION_STR + ")";
-            drawText(fontHeading_, title, 370, 20, COL_MUTED);
-        }
-
-        uint64_t activeFree = (cfg_.installTarget == "nand") ? freeNandBytes_ : freeSdBytes_;
-        SDL_Color freeCol = COL_GREEN;
-        if (activeFree < (1ULL * 1024ULL * 1024ULL * 1024ULL)) {
-            freeCol = COL_RED;
-        } else if (activeFree < (4ULL * 1024ULL * 1024ULL * 1024ULL)) {
-            freeCol = COL_AMBER;
-        }
-
-        std::string spaceStr = "SD " + std::string(tr("frei: ", "free: ")) + formatBytes(freeSdBytes_) +
-            "  |  NAND: " + formatBytes(freeNandBytes_);
-        drawText(fontSmall_, spaceStr, SCREEN_W - 360, 23, freeCol);
+        drawRect(24, 14, 36, 36, COL_ACCENT);
+        drawText(fontHeading_, "S", 33, 18, COL_TEXT);
+        drawText(fontTitle_, "Switch-Game-Katalog", 72, 16, COL_TEXT);
     }
+
+    // Network status (Wi-Fi % | IP)
+    drawText(fontSmall_, truncateText(fontSmall_, netStatusText_, 290), 535, 23, COL_TEXT);
+
+    // microSD & System free space bars
+    drawStorageBar(845, 13, 195, "microSD " + formatBytes(freeSdBytes_), freeSdBytes_, totalSdBytes_);
+    drawStorageBar(1060, 13, 195, "System " + formatBytes(freeNandBytes_), freeNandBytes_, totalNandBytes_);
 }
 
 void AppUI::renderFooter(const std::string& hints) {
@@ -898,12 +1154,34 @@ void AppUI::renderCatalog() {
         return;
     }
 
+    // Catalog sub-bar with library stats, active filters, and page indicator
+    drawRect(0, 65, SCREEN_W, 28, COL_SURFACE);
+    drawRect(0, 92, SCREEN_W, 1, COL_BORDER);
+    std::string info = std::to_string(catalog_.totalGamesInLibrary) + " " +
+        tr("Spiele", "Games") + " • " + formatBytes(catalog_.totalLibrarySizeBytes);
+    if (!searchQuery_.empty()) {
+        info += "  |  " + std::string(tr("Suche: ", "Search: ")) + "\"" + searchQuery_ + "\"";
+    }
+    if (!activeCategory_.empty()) {
+        info += "  |  " + activeCategory_;
+    }
+    if (!activeLanguage_.empty()) {
+        info += "  |  " + activeLanguage_;
+    }
+    info += "  |  " + sortLabel();
+    drawText(fontSmall_, truncateText(fontSmall_, info, 980), 36, 70, COL_MUTED);
+
+    char pageBuf[64];
+    std::snprintf(pageBuf, sizeof(pageBuf), "%s %d/%d  (%d)",
+                  tr("Seite", "Page"), currentPage_, catalog_.totalPages, catalog_.total);
+    drawText(fontSmall_, pageBuf, SCREEN_W - 210, 70, COL_TEXT);
+
     const int startX = 36;
-    const int startY = 82;
+    const int startY = 100;
     const int cardW = 282;
-    const int cardH = 280;
+    const int cardH = 272;
     const int gapX = 24;
-    const int gapY = 18;
+    const int gapY = 12;
 
     for (size_t i = 0; i < catalog_.items.size(); ++i) {
         int col = static_cast<int>(i) % GRID_COLS;
@@ -935,13 +1213,13 @@ void AppUI::renderCatalog() {
 
         // Title
         std::string title = truncateText(fontBody_, catalog_.items[i].title, cardW - 24);
-        drawText(fontBody_, title, x + 12, y + 190, COL_TEXT);
+        drawText(fontBody_, title, x + 12, y + 186, COL_TEXT);
 
         // Size & Update/DLC badges
-        drawText(fontSmall_, formatBytes(catalog_.items[i].totalSize), x + 12, y + 220, COL_MUTED);
+        drawText(fontSmall_, formatBytes(catalog_.items[i].totalSize), x + 12, y + 214, COL_MUTED);
 
         int bx = x + 12;
-        int by = y + 245;
+        int by = y + 240;
         if (catalog_.items[i].updatesCount > 0) {
             drawRect(bx, by, 68, 22, COL_BLUE);
             drawText(fontSmall_, "UPD x" + std::to_string(catalog_.items[i].updatesCount), bx + 8, by + 2, COL_TEXT);
@@ -954,8 +1232,8 @@ void AppUI::renderCatalog() {
     }
 
     renderFooter(tr(
-        "[A] Details  [Y] Suche  [X] Filter  [ZR] Sortierung  [L/R] Seite  [ZL] Reset  [-] Settings  [+] Exit",
-        "[A] Details  [Y] Search  [X] Filter  [ZR] Sort  [L/R] Page  [ZL] Reset  [-] Settings  [+] Exit"
+        "[A] Details  [Y] Suche  [X] Filter  [ZR] Sort  [L/R] Seite  [ZL] Reset  [R3] Dateien  [-] Settings  [+] Exit",
+        "[A] Details  [Y] Search  [X] Filter  [ZR] Sort  [L/R] Page  [ZL] Reset  [R3] Files  [-] Settings  [+] Exit"
     ));
 }
 
@@ -1156,27 +1434,109 @@ void AppUI::renderSettings() {
         {tr("SSL-Zertifikat prüfen", "Verify SSL Certificate"), editCfg_.verifySsl ? tr("Ein", "On") : tr("Aus", "Off")},
         {tr("Verbindung testen", "Test Connection"), tr("Drücke [A] zum Testen", "Press [A] to test")},
         {tr("Nach App-Update suchen", "Check for App Update"), std::string("v") + APP_VERSION_STR + tr("  ([A] prüfen)", "  ([A] check)")},
+        {tr("Datei-Manager öffnen", "Open File Manager"), "sdmc:/"},
         {tr("Cover-Cache leeren", "Clear Cover Cache"), tr("Drücke [A] zum Leeren", "Press [A] to clear")},
         {tr("Speichern & Neu laden", "Save & Reload"), tr("Drücke [A] zum Speichern", "Press [A] to save")}
     };
 
     for (size_t i = 0; i < rows.size(); ++i) {
-        int ry = 76 + static_cast<int>(i) * 54;
+        int ry = 76 + static_cast<int>(i) * 48;
         bool sel = (static_cast<int>(i) == selectedSetting_);
-        drawRect(sx, ry, sw, 46, sel ? COL_SURFACE_ALT : COL_SURFACE);
-        drawRectOutline(sx, ry, sw, 46, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
-        drawText(fontBody_, rows[i].label, sx + 24, ry + 11, COL_TEXT);
-        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 11, sel ? COL_ACCENT : COL_MUTED);
+        drawRect(sx, ry, sw, 42, sel ? COL_SURFACE_ALT : COL_SURFACE);
+        drawRectOutline(sx, ry, sw, 42, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
+        drawText(fontBody_, rows[i].label, sx + 24, ry + 10, COL_TEXT);
+        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 10, sel ? COL_ACCENT : COL_MUTED);
     }
 
     if (!settingsBanner_.empty()) {
-        drawRect(sx, 570, sw, 48, COL_SURFACE);
-        drawRectOutline(sx, 570, sw, 48, settingsBannerOk_ ? COL_GREEN : COL_RED, 2);
-        drawText(fontBody_, truncateText(fontBody_, settingsBanner_, sw - 40), sx + 20, 582, settingsBannerOk_ ? COL_GREEN : COL_RED);
+        drawRect(sx, 566, sw, 46, COL_SURFACE);
+        drawRectOutline(sx, 566, sw, 46, settingsBannerOk_ ? COL_GREEN : COL_RED, 2);
+        drawText(fontBody_, truncateText(fontBody_, settingsBanner_, sw - 40), sx + 20, 578, settingsBannerOk_ ? COL_GREEN : COL_RED);
     }
 
     renderFooter(tr("[A] Bearbeiten / Ausführen   [B] Abbrechen   [+] Beenden",
                     "[A] Edit / Execute   [B] Cancel   [+] Exit"));
+}
+
+void AppUI::renderFileManager() {
+    const int sx = 48;
+    const int sw = SCREEN_W - 96;
+    const int listY = 80;
+    const int rowH = 48;
+    const int visibleRows = 11;
+
+    int startIdx = 0;
+    if (fmSelectedIdx_ >= visibleRows) {
+        startIdx = fmSelectedIdx_ - visibleRows + 1;
+    }
+
+    if (fmEntries_.empty()) {
+        drawText(fontHeading_, tr("Ordner ist leer.", "Directory is empty."), 520, 320, COL_MUTED);
+    }
+
+    for (int r = 0; r < visibleRows && (startIdx + r) < static_cast<int>(fmEntries_.size()); ++r) {
+        int idx = startIdx + r;
+        const auto& e = fmEntries_[idx];
+        int ry = listY + r * rowH;
+        bool sel = (idx == fmSelectedIdx_);
+
+        if (sel) {
+            drawRect(sx, ry, sw, rowH - 4, COL_SURFACE_ALT);
+            drawRectOutline(sx, ry, sw, rowH - 4, COL_CYAN, 2);
+        } else {
+            drawRect(sx, ry + rowH - 3, sw, 1, COL_BORDER);
+        }
+
+        // Folder or file icon
+        int ix = sx + 16;
+        int iy = ry + 11;
+        if (e.isDir) {
+            drawRect(ix, iy, 12, 5, sel ? COL_CYAN : COL_MUTED);
+            drawRectOutline(ix, iy + 4, 28, 20, sel ? COL_CYAN : COL_TEXT, 2);
+        } else {
+            drawRectOutline(ix + 3, iy + 2, 22, 22, COL_MUTED, 1);
+            drawRect(ix + 7, iy + 8, 14, 2, COL_MUTED);
+            drawRect(ix + 7, iy + 14, 10, 2, COL_MUTED);
+        }
+
+        SDL_Color nameCol = COL_TEXT;
+        if (e.isDir && sel) nameCol = COL_GREEN;
+        else if (e.isDir) nameCol = COL_TEXT;
+
+        drawText(fontBody_, truncateText(fontBody_, e.name, 820), sx + 60, ry + 11, nameCol);
+
+        if (e.isDir) {
+            drawText(fontSmall_, e.name == ".." ? "" : "<DIR>", SCREEN_W - 140, ry + 13, COL_MUTED);
+        } else {
+            drawText(fontSmall_, formatBytes(e.size), SCREEN_W - 180, ry + 13, COL_MUTED);
+        }
+    }
+
+    if (!fmStatusMsg_.empty()) {
+        drawRect(sx, 616, sw, 42, COL_SURFACE);
+        drawRectOutline(sx, 616, sw, 42, COL_ACCENT, 1);
+        drawText(fontBody_, truncateText(fontBody_, fmStatusMsg_, sw - 32), sx + 16, 626, COL_TEXT);
+    }
+
+    if (fmConfirmDelete_ && fmSelectedIdx_ >= 0 && fmSelectedIdx_ < static_cast<int>(fmEntries_.size())) {
+        drawRect(0, 0, SCREEN_W, SCREEN_H, COL_OVERLAY);
+        const int mx = 280;
+        const int my = 240;
+        const int mw = 720;
+        const int mh = 210;
+        drawRect(mx, my, mw, mh, COL_SURFACE);
+        drawRectOutline(mx, my, mw, mh, COL_RED, 2);
+
+        drawText(fontHeading_, tr("Wirklich löschen?", "Confirm Delete"), mx + 28, my + 24, COL_RED);
+        drawText(fontBody_, truncateText(fontBody_, fmEntries_[fmSelectedIdx_].name, mw - 56), mx + 28, my + 74, COL_TEXT);
+        drawText(fontSmall_, tr("Ordner werden rekursiv von der SD-Karte gelöscht!", "Folders will be deleted recursively from the SD card!"), mx + 28, my + 110, COL_MUTED);
+        drawText(fontBody_, tr("[A] Endgültig löschen   [B] Abbrechen", "[A] Delete permanently   [B] Cancel"), mx + 28, my + mh - 46, COL_TEXT);
+    }
+
+    renderFooter(tr(
+        "[A] Öffnen   [B] Zurück   [X] Löschen   [Y] Umbenennen   [ZR] Neuer Ordner   [+] Exit",
+        "[A] Open   [B] Back   [X] Delete   [Y] Rename   [ZR] New Folder   [+] Exit"
+    ));
 }
 
 void AppUI::renderUpdateModal() {

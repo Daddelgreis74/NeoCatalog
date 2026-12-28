@@ -32,7 +32,14 @@ private:
     enum class Screen {
         Catalog,
         Detail,
-        Settings
+        Settings,
+        FileManager
+    };
+
+    struct FsEntry {
+        std::string name;
+        bool isDir = false;
+        uint64_t size = 0;
     };
 
     struct CoverReady {
@@ -84,6 +91,17 @@ private:
     std::vector<NcmContentMetaKey> detailInstalledMetas_;
     uint64_t freeSdBytes_ = 0;
     uint64_t freeNandBytes_ = 0;
+    uint64_t totalSdBytes_ = 0;
+    uint64_t totalNandBytes_ = 0;
+    std::string netStatusText_ = "Offline";
+    uint64_t lastStatusRefreshMs_ = 0;
+
+    // File Manager state
+    std::string fmPath_ = "sdmc:/";
+    std::vector<FsEntry> fmEntries_;
+    int fmSelectedIdx_ = 0;
+    bool fmConfirmDelete_ = false;
+    std::string fmStatusMsg_;
 
     // Settings & Self-Update state
     AppConfig editCfg_;
@@ -119,6 +137,9 @@ private:
     std::string sortLabel() const;
     void refreshInstalledTitles();
     void refreshFreeSpace();
+    void refreshNetworkStatus();
+    void openFileManager(const std::string& path = "sdmc:/");
+    void loadFileManagerDir(const std::string& path);
     bool isGameInstalled(const std::string& titleId) const;
     bool isFileInstalled(const GameFile& f) const;
 
@@ -145,6 +166,7 @@ private:
     void handleSortInput(u64 kDown, u64 dirPress);
     void handleDetailInput(u64 kDown, u64 dirPress);
     void handleSettingsInput(u64 kDown, u64 dirPress);
+    void handleFileManagerInput(u64 kDown, u64 dirPress);
     void handleUpdateInput(u64 kDown);
     void handleDownloadInput(u64 kDown);
 
@@ -156,8 +178,11 @@ private:
     void renderSortModal();
     void renderDetail();
     void renderSettings();
+    void renderFileManager();
     void renderUpdateModal();
     void renderDownloadModal();
+
+    void drawStorageBar(int x, int y, int w, const std::string& label, uint64_t freeBytes, uint64_t totalBytes);
 
     void drawRect(int x, int y, int w, int h, SDL_Color c);
     void drawRectOutline(int x, int y, int w, int h, SDL_Color c, int thickness = 2);

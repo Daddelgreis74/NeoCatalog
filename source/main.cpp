@@ -14,6 +14,7 @@ int main(int argc, char* argv[]) {
     (void)argv;
 
     socketInitializeDefault();
+    nifmInitialize(NifmServiceType_User);
     plInitialize(PlServiceType_User);
     ncmInitialize();
     nsInitialize();
@@ -66,6 +67,7 @@ int main(int argc, char* argv[]) {
     nsExit();
     ncmExit();
     plExit();
+    nifmExit();
     socketExit();
     return 0;
 }
