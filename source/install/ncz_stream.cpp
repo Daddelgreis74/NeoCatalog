@@ -249,6 +249,7 @@ bool NczInstaller::installNczEntry(
         size_t maxBlockSize = static_cast<size_t>(1ULL << blockHdr.blockSizeExponent);
         std::vector<uint8_t> compBuf;
         std::vector<uint8_t> decompBuf(maxBlockSize);
+        uint64_t decompSoFar = 0;
 
         for (uint32_t i = 0; i < blockHdr.numberOfBlocks; ++i) {
             if (cancelFlag.load()) {
@@ -263,13 +264,27 @@ bool NczInstaller::installNczEntry(
             cursor += cSize;
             if (onProgress) onProgress(cSize);
 
-            size_t dRes = ZSTD_decompress(decompBuf.data(), maxBlockSize, compBuf.data(), cSize);
-            if (ZSTD_isError(dRes)) {
-                errOut = std::string("ZSTD block error: ") + ZSTD_getErrorName(dRes);
-                return false;
-            }
-            if (!pipeline.pushDecompressed(decompBuf.data(), dRes, errOut)) {
-                return false;
+            uint64_t remainingDecomp = (blockHdr.decompressedSize > decompSoFar)
+                ? (blockHdr.decompressedSize - decompSoFar)
+                : 0;
+            size_t expectedBlockSize = static_cast<size_t>(std::min<uint64_t>(maxBlockSize, remainingDecomp));
+
+            if (cSize == expectedBlockSize || cSize >= maxBlockSize) {
+                // Incompressible block stored uncompressed (raw) in NCZBLOCK
+                if (!pipeline.pushDecompressed(compBuf.data(), cSize, errOut)) {
+                    return false;
+                }
+                decompSoFar += cSize;
+            } else {
+                size_t dRes = ZSTD_decompress(decompBuf.data(), maxBlockSize, compBuf.data(), cSize);
+                if (ZSTD_isError(dRes)) {
+                    errOut = std::string("ZSTD block error: ") + ZSTD_getErrorName(dRes);
+                    return false;
+                }
+                if (!pipeline.pushDecompressed(decompBuf.data(), dRes, errOut)) {
+                    return false;
+                }
+                decompSoFar += dRes;
             }
         }
         return pipeline.flush(errOut);
