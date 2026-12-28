@@ -1,5 +1,7 @@
 #include "ns_ext.hpp"
 
+#include <cstdio>
+
 namespace {
 
 Service g_nsAppManSrv;
@@ -84,4 +86,40 @@ Result nsExtPushApplicationRecord(u64 titleId, u8 lastModifiedEvent, const Conte
         .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
         .buffers = { { records, static_cast<size_t>(count) * sizeof(ContentStorageRecord) } }
     );
+}
+
+std::unordered_set<std::string> nsExtGetInstalledAppIds() {
+    std::unordered_set<std::string> out;
+    NsApplicationRecord batch[64]{};
+    s32 offset = 0;
+    s32 outCount = 0;
+
+    while (R_SUCCEEDED(nsListApplicationRecord(batch, 64, offset, &outCount)) && outCount > 0) {
+        for (s32 i = 0; i < outCount; ++i) {
+            char buf[20]{};
+            std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(batch[i].application_id));
+            out.emplace(buf);
+        }
+        offset += outCount;
+        if (outCount < 64) break;
+    }
+    return out;
+}
+
+std::vector<NcmContentMetaKey> nsExtGetInstalledMetasForApp(u64 baseTitleId) {
+    std::vector<NcmContentMetaKey> out;
+    u32 count = 0;
+    if (R_FAILED(nsExtCountApplicationContentMeta(baseTitleId, &count)) || count == 0 || count > 512) {
+        return out;
+    }
+
+    std::vector<ContentStorageRecord> records(count);
+    u32 readCount = 0;
+    if (R_SUCCEEDED(nsExtListApplicationRecordContentMeta(0, baseTitleId, records.data(), records.size() * sizeof(ContentStorageRecord), &readCount))) {
+        out.reserve(readCount);
+        for (u32 i = 0; i < readCount; ++i) {
+            out.push_back(records[i].meta_record);
+        }
+    }
+    return out;
 }

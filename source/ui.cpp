@@ -5,6 +5,7 @@
 #include <SDL2/SDL_image.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -86,7 +87,36 @@ std::string AppUI::sortLabel() const {
     return std::string(tr("Release", "Release Date")) + arrow;
 }
 
+void AppUI::refreshInstalledTitles() {
+    installedTitleIds_ = nsExtGetInstalledAppIds();
+}
+
+bool AppUI::isGameInstalled(const std::string& titleId) const {
+    if (titleId.empty()) return false;
+    std::string lower = titleId;
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return installedTitleIds_.find(lower) != installedTitleIds_.end();
+}
+
+bool AppUI::isFileInstalled(const GameFile& f) const {
+    if (f.titleId.empty() || detailInstalledMetas_.empty()) return false;
+    uint64_t fid = std::strtoull(f.titleId.c_str(), nullptr, 16);
+    if (fid == 0) return false;
+    uint32_t fver = static_cast<uint32_t>(std::strtoul(f.version.c_str(), nullptr, 10));
+
+    for (const auto& meta : detailInstalledMetas_) {
+        if (meta.id == fid) {
+            if (f.type == "DLC") return true;
+            if (meta.version >= fver) return true;
+        }
+    }
+    return false;
+}
+
 void AppUI::run() {
+    refreshInstalledTitles();
     loadCatalogPage(1);
 
     while (appletMainLoop() && !quit_) {
@@ -131,10 +161,13 @@ void AppUI::openGameDetails(const std::string& titleId) {
     std::string err;
     if (ApiClient::fetchGameDetails(cfg_, titleId, d, err)) {
         details_ = std::move(d);
+        uint64_t tid = std::strtoull(details_.summary.titleId.c_str(), nullptr, 16);
+        detailInstalledMetas_ = (tid != 0) ? nsExtGetInstalledMetasForApp(tid) : std::vector<NcmContentMetaKey>{};
         queueCoverForGame(details_.summary);
     } else {
         detailError_ = err;
         details_ = GameDetails{};
+        detailInstalledMetas_.clear();
     }
     loadingDetails_ = false;
 }
@@ -457,6 +490,7 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
             loadCatalogPage(1);
         }
     } else if (kDown & HidNpadButton_ZL) {
+        refreshInstalledTitles();
         if (!searchQuery_.empty() || !activeCategory_.empty() || !activeLanguage_.empty()) {
             searchQuery_.clear();
             activeCategory_.clear();
@@ -687,8 +721,20 @@ void AppUI::handleDownloadInput(u64 kDown) {
         }
     } else {
         if (kDown & (HidNpadButton_A | HidNpadButton_B)) {
+            bool wasSuccess = false;
+            {
+                std::lock_guard<std::mutex> lock(downloadState_.mutex);
+                wasSuccess = downloadState_.success;
+            }
             joinDownloadThread();
             showDownloadModal_ = false;
+            if (wasSuccess && isTitleInstall_) {
+                refreshInstalledTitles();
+                if (screen_ == Screen::Detail) {
+                    uint64_t tid = std::strtoull(details_.summary.titleId.c_str(), nullptr, 16);
+                    detailInstalledMetas_ = (tid != 0) ? nsExtGetInstalledMetasForApp(tid) : std::vector<NcmContentMetaKey>{};
+                }
+            }
         }
     }
 }
@@ -833,6 +879,11 @@ void AppUI::renderCatalog() {
             drawText(fontSmall_, "NO COVER", covX + 46, covY + 75, COL_MUTED);
         }
 
+        if (isGameInstalled(catalog_.items[i].titleId)) {
+            drawRect(x + cardW - 104, y + 10, 94, 22, COL_GREEN);
+            drawText(fontSmall_, tr("INSTALLIERT", "INSTALLED"), x + cardW - 97, y + 12, COL_TEXT);
+        }
+
         // Title
         std::string title = truncateText(fontBody_, catalog_.items[i].title, cardW - 24);
         drawText(fontBody_, title, x + 12, y + 190, COL_TEXT);
@@ -970,7 +1021,12 @@ void AppUI::renderDetail() {
 
     // Metadata on right
     const int rx = 330;
-    drawText(fontTitle_, truncateText(fontTitle_, s.title, 900), rx, 88, COL_TEXT);
+    bool appInstalled = isGameInstalled(s.titleId);
+    drawText(fontTitle_, truncateText(fontTitle_, s.title, appInstalled ? 750 : 900), rx, 88, COL_TEXT);
+    if (appInstalled) {
+        drawRect(SCREEN_W - 160, 90, 120, 26, COL_GREEN);
+        drawText(fontSmall_, tr("INSTALLIERT", "INSTALLED"), SCREEN_W - 146, 94, COL_TEXT);
+    }
 
     std::string meta = s.publisher + "  |  Title ID: " + s.titleId + "  |  " + formatBytes(s.totalSize);
     if (!s.releaseDate.empty()) meta += "  |  " + s.releaseDate;
@@ -1015,8 +1071,13 @@ void AppUI::renderDetail() {
         drawRect(52, fy + 9, 86, 26, badgeCol);
         drawText(fontSmall_, f.type, 62, fy + 13, COL_TEXT);
 
-        std::string nameStr = truncateText(fontBody_, f.fileName, 820);
+        std::string nameStr = truncateText(fontBody_, f.fileName, 740);
         drawText(fontBody_, nameStr, 154, fy + 11, COL_TEXT);
+
+        if (isFileInstalled(f)) {
+            drawRect(SCREEN_W - 312, fy + 10, 50, 24, COL_GREEN);
+            drawText(fontSmall_, "INST", SCREEN_W - 303, fy + 14, COL_TEXT);
+        }
 
         std::string rightStr = "v" + f.version + "   " + formatBytes(f.fileSize);
         drawText(fontBody_, rightStr, SCREEN_W - 250, fy + 11, COL_MUTED);
