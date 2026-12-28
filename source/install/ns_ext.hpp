@@ -11,6 +11,9 @@ struct ContentStorageRecord {
 
 static_assert(sizeof(ContentStorageRecord) == 24, "ContentStorageRecord must be 24 bytes");
 
+Result nsExtInitialize(void);
+void nsExtExit(void);
+
 Result nsExtCountApplicationContentMeta(u64 titleId, u32* countOut);
 Result nsExtListApplicationRecordContentMeta(u64 offset, u64 titleId, ContentStorageRecord* outBuf, size_t outBufSize, u32* entriesReadOut);
 Result nsExtDeleteApplicationRecord(u64 titleId);

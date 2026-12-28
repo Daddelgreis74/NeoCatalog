@@ -1,5 +1,6 @@
 #include "config.hpp"
 #include "install/es_service.hpp"
+#include "install/ns_ext.hpp"
 #include "ui.hpp"
 
 #include <SDL2/SDL.h>
@@ -16,6 +17,7 @@ int main(int argc, char* argv[]) {
     plInitialize(PlServiceType_User);
     ncmInitialize();
     nsInitialize();
+    nsExtInitialize();
     esInitialize();
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
@@ -60,6 +62,7 @@ int main(int argc, char* argv[]) {
 
     curl_global_cleanup();
     esExit();
+    nsExtExit();
     nsExit();
     ncmExit();
     plExit();
