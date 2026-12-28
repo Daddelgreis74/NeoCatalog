@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.hpp"
+#include "install/ns_ext.hpp"
 #include "models.hpp"
 
 #include <SDL2/SDL.h>
@@ -12,6 +13,7 @@
 #include <string>
 #include <switch.h>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #ifndef APP_VERSION_STR
@@ -78,6 +80,8 @@ private:
     int selectedFileIdx_ = 0;
     bool loadingDetails_ = false;
     std::string detailError_;
+    std::unordered_set<std::string> installedTitleIds_;
+    std::vector<NcmContentMetaKey> detailInstalledMetas_;
 
     // Settings & Self-Update state
     AppConfig editCfg_;
@@ -111,6 +115,9 @@ private:
     // Helpers
     const char* tr(const char* de, const char* en) const;
     std::string sortLabel() const;
+    void refreshInstalledTitles();
+    bool isGameInstalled(const std::string& titleId) const;
+    bool isFileInstalled(const GameFile& f) const;
 
     void loadCatalogPage(int page);
     void openGameDetails(const std::string& titleId);
