@@ -48,7 +48,7 @@ CXXFLAGS	:=	$(CFLAGS) -std=gnu++17
 ASFLAGS		:=	-g $(ARCH)
 LDFLAGS		=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS		:=	$(shell $(PKG_CONFIG) --libs SDL2_image SDL2_ttf sdl2 libcurl jansson libzstd) -lnx -lm
+LIBS		:=	$(shell $(PKG_CONFIG) --libs SDL2_image SDL2_ttf sdl2 libcurl jansson libzstd) -lmbedcrypto -lnx -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
