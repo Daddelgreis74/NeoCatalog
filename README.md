@@ -43,14 +43,16 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`SwitchGameKatalog.nro`) f
 
 ---
 
-## Konfiguration (`sdmc:/switch/Gamestore/config.json`)
+## Konfiguration (`sdmc:/switch/Switch-Game-Katalog
+/config.json`)
 
 Beim ersten Start wird automatisch eine Konfigurationsdatei angelegt:
 
 ```json
 {
-  "serverUrl": "http://192.168.178.100:30480",
-  "downloadDir": "sdmc:/switch/Gamestore/downloads",
+  "serverUrl": "http://192.168.178.xxx:30480",
+  "downloadDir": "sdmc:/switch/Switch-Game-Katalog
+/downloads",
   "language": "de",
   "installTarget": "sd",
   "verifySsl": false
