@@ -35,7 +35,7 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`SwitchGameKatalog.nro`) f
 1. Lade **`SwitchGameKatalog.nro`** aus den [GitHub Releases](../../releases) (oder aus den GitHub Actions Artifacts) herunter.
 2. Kopiere die Datei auf deine Switch-SD-Karte nach:
    ```text
-   sdmc:/switch/SwitchGameKatalog/SwitchGameKatalog.nro
+   sdmc:/switch/Switch-Game-Katalog/SwitchGameKatalog.nro
    ```
 3. Starte den **Homebrew Launcher** und öffne **Switch-Game-Katalog**.
 4. Drücke `-` (Minus), um deine **Server-URL** einzutragen (z. B. `http://192.168.178.100:30480`), teste die Verbindung und speichere.
@@ -59,15 +59,14 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`SwitchGameKatalog.nro`) f
 
 ---
 
-## Konfiguration (`sdmc:/switch/Switch-Game-Katalog
-/config.json`)
+## Konfiguration (`sdmc:/switch/Switch-Game-Katalog/config.json`)
 
 Beim ersten Start wird automatisch eine Konfigurationsdatei angelegt:
 
 ```json
 {
   "serverUrl": "http://192.168.178.xxx:30480",
-  "downloadDir": "sdmc:/switch/SwitchGameKatalog/downloads",
+  "downloadDir": "sdmc:/switch/Switch-Game-Katalog/downloads",
   "language": "de",
   "installTarget": "sd",
   "verifySsl": false

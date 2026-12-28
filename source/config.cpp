@@ -92,10 +92,17 @@ bool loadConfig(AppConfig& out) {
 
     json_error_t err;
     json_t* root = json_load_file(APP_CONFIG_PATH, 0, &err);
+    bool migratedFromLegacy = false;
     if (!root || !json_is_object(root)) {
         if (root) json_decref(root);
-        saveConfig(out);
-        return false;
+        root = json_load_file("sdmc:/switch/Gamestore/config.json", 0, &err);
+        if (root && json_is_object(root)) {
+            migratedFromLegacy = true;
+        } else {
+            if (root) json_decref(root);
+            saveConfig(out);
+            return false;
+        }
     }
 
     if (json_t* v = json_object_get(root, "serverUrl"); json_is_string(v)) {
@@ -104,7 +111,12 @@ bool loadConfig(AppConfig& out) {
     }
     if (json_t* v = json_object_get(root, "downloadDir"); json_is_string(v)) {
         std::string dir = json_string_value(v);
-        if (!dir.empty()) out.downloadDir = dir;
+        if (!dir.empty()) {
+            if (migratedFromLegacy && dir == "sdmc:/switch/Gamestore/downloads") {
+                dir = out.downloadDir;
+            }
+            out.downloadDir = dir;
+        }
     }
     if (json_t* v = json_object_get(root, "language"); json_is_string(v)) {
         std::string lang = json_string_value(v);
@@ -119,6 +131,9 @@ bool loadConfig(AppConfig& out) {
     }
 
     json_decref(root);
+    if (migratedFromLegacy) {
+        saveConfig(out);
+    }
     return true;
 }
 

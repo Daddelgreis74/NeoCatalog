@@ -45,7 +45,7 @@ int main(int argc, char* argv[]) {
 
             std::string nroPath = (argc > 0 && argv[0] && argv[0][0] != '\0')
                 ? std::string(argv[0])
-                : "sdmc:/switch/SwitchGameKatalog/SwitchGameKatalog.nro";
+                : "sdmc:/switch/Switch-Game-Katalog/SwitchGameKatalog.nro";
 
             AppUI ui(renderer, cfg, nroPath);
             if (ui.initFonts()) {

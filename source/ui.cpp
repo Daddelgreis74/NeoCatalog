@@ -140,7 +140,7 @@ bool movePath(const std::string& src, const std::string& dst) {
 AppUI::AppUI(SDL_Renderer* renderer, AppConfig cfg, std::string nroPath)
     : renderer_(renderer), cfg_(std::move(cfg)), nroPath_(std::move(nroPath)) {
     if (nroPath_.size() < 4 || nroPath_.substr(nroPath_.size() - 4) != ".nro") {
-        nroPath_ = "sdmc:/switch/SwitchGameKatalog/SwitchGameKatalog.nro";
+        nroPath_ = "sdmc:/switch/Switch-Game-Katalog/SwitchGameKatalog.nro";
     }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad_);
