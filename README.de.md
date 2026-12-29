@@ -18,9 +18,9 @@ Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`NeoCatalog.nro`) für dei
 | :---: | :---: |
 | ![Katalog-Ansicht](docs/preview-catalog.png) | ![Installations-Fortschritt](docs/preview-detail.png) |
 
-| Einstellungen & Self-Updater |
-| :---: |
-| ![Einstellungen](docs/preview-settings.png) |
+| Einstellungen & Self-Updater | 2-Tab Datei- & Titel-Manager |
+| :---: | :---: |
+| ![Einstellungen](docs/preview-settings.png) | ![Datei- und Titel-Manager](docs/preview-filemanager.png) |
 
 ---
 
