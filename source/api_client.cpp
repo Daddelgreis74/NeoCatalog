@@ -75,7 +75,7 @@ void configureCommonCurl(CURL* curl, const AppConfig& cfg, long timeoutSec) {
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Gamestore-nro/1.0.0 (Nintendo Switch)");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NeoCatalog/2.5.0 (Nintendo Switch)");
     if (!cfg.verifySsl) {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
@@ -611,7 +611,7 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
     char errBuf[CURL_ERROR_SIZE] = {0};
     struct curl_slist* headers = nullptr;
     headers = curl_slist_append(headers, "Accept: application/vnd.github+json");
-    std::string ua = "Gamestore-nro/" + info.currentVersion;
+    std::string ua = "NeoCatalog/" + info.currentVersion;
 
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -621,7 +621,7 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, ua.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/repos/Daddelgreis74/Switch-Game-Katalog/releases/latest");
+    curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/repos/Daddelgreis74/NeoCatalog/releases/latest");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToStringCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
@@ -663,10 +663,10 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
         json_array_foreach(assets, idx, asset) {
             if (!json_is_object(asset)) continue;
             std::string name = jsonStr(asset, "name");
-            if (name == "SwitchGameKatalog.nro" || (name.size() > 4 && name.substr(name.size() - 4) == ".nro")) {
+            if (name == "NeoCatalog.nro" || (name.size() > 4 && name.substr(name.size() - 4) == ".nro")) {
                 info.downloadUrl = jsonStr(asset, "browser_download_url");
                 info.assetSize = jsonU64(asset, "size");
-                if (name == "SwitchGameKatalog.nro") break;
+                if (name == "NeoCatalog.nro") break;
             }
         }
     }
@@ -674,7 +674,7 @@ UpdateInfo ApiClient::checkForUpdate(const std::string& currentVersion) {
     json_decref(root);
 
     if (info.latestVersion.empty() || info.downloadUrl.empty()) {
-        info.error = "Release has no SwitchGameKatalog.nro asset.";
+        info.error = "Release has no NeoCatalog.nro asset.";
         return info;
     }
 
@@ -734,7 +734,7 @@ bool ApiClient::downloadSelfUpdate(
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Gamestore-nro/Updater");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NeoCatalog/Updater");
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToFileCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &wctx);
@@ -782,7 +782,7 @@ bool ApiClient::downloadSelfUpdate(
         state.active = false;
         state.finished = true;
         state.success = false;
-        state.errorMessage = "Failed to replace SwitchGameKatalog.nro on SD card";
+        state.errorMessage = "Failed to replace NeoCatalog.nro on SD card";
         return false;
     }
 

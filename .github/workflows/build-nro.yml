@@ -1,4 +1,4 @@
-name: Build SwitchGameKatalog
+name: Build NeoCatalog
 
 on:
   push:
@@ -26,21 +26,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build SwitchGameKatalog.nro
+      - name: Build NeoCatalog.nro
         run: |
           make -j$(nproc)
-          test -f SwitchGameKatalog.nro
-          ls -lh SwitchGameKatalog.nro
+          test -f NeoCatalog.nro
+          ls -lh NeoCatalog.nro
 
-      - name: Upload SwitchGameKatalog.nro artifact
+      - name: Upload NeoCatalog.nro artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SwitchGameKatalog
-          path: SwitchGameKatalog.nro
+          name: NeoCatalog
+          path: NeoCatalog.nro
 
       - name: Publish GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: SwitchGameKatalog.nro
+          files: NeoCatalog.nro
           generate_release_notes: true

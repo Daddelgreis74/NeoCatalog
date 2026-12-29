@@ -140,7 +140,7 @@ bool movePath(const std::string& src, const std::string& dst) {
 AppUI::AppUI(SDL_Renderer* renderer, AppConfig cfg, std::string nroPath)
     : renderer_(renderer), cfg_(std::move(cfg)), nroPath_(std::move(nroPath)) {
     if (nroPath_.size() < 4 || nroPath_.substr(nroPath_.size() - 4) != ".nro") {
-        nroPath_ = "sdmc:/switch/Switch-Game-Katalog/SwitchGameKatalog.nro";
+        nroPath_ = "sdmc:/switch/NeoCatalog/NeoCatalog.nro";
     }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad_);
@@ -538,7 +538,7 @@ void AppUI::startSelfUpdate() {
         downloadState_.finished = false;
         downloadState_.success = false;
         downloadState_.cancelled = false;
-        downloadState_.fileName = "SwitchGameKatalog.nro v" + updateInfo_.latestVersion;
+        downloadState_.fileName = "NeoCatalog.nro v" + updateInfo_.latestVersion;
         downloadState_.destPath = nroPath_;
         downloadState_.downloadedBytes = 0;
         downloadState_.totalBytes = updateInfo_.assetSize;
@@ -950,7 +950,7 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                     settingsBanner_ = std::string(tr("Update-Prüfung: ", "Update check: ")) + updateInfo_.error;
                 } else if (!updateInfo_.available) {
                     settingsBannerOk_ = true;
-                    settingsBanner_ = std::string("Switch-Game-Katalog v") + updateInfo_.currentVersion +
+                    settingsBanner_ = std::string("NeoCatalog v") + updateInfo_.currentVersion +
                         tr(" ist aktuell!", " is up to date!");
                 } else {
                     settingsBanner_.clear();
@@ -1355,8 +1355,8 @@ void AppUI::renderHeader() {
         drawText(fontBody_, truncateText(fontBody_, relPath, 260), 255, 20, COL_MUTED);
     } else {
         drawRect(24, 14, 36, 36, COL_ACCENT);
-        drawText(fontHeading_, "S", 33, 18, COL_TEXT);
-        drawText(fontTitle_, "Switch-Game-Katalog", 72, 16, COL_TEXT);
+        drawText(fontHeading_, "N", 33, 18, COL_TEXT);
+        drawText(fontTitle_, "NeoCatalog", 72, 16, COL_TEXT);
     }
 
     // Network status (Wi-Fi % | IP)

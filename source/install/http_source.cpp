@@ -73,7 +73,7 @@ bool HttpSource::ensureCurl(std::string& errOut) {
     curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_TIME, 30L);
-    curl_easy_setopt(curl_, CURLOPT_USERAGENT, "Gamestore-nro/2.0.0 (Nintendo Switch)");
+    curl_easy_setopt(curl_, CURLOPT_USERAGENT, "NeoCatalog/2.5.0 (Nintendo Switch)");
     curl_easy_setopt(curl_, CURLOPT_URL, url_.c_str());
     if (!cfg_.verifySsl) {
         curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 0L);

@@ -12,7 +12,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 # TARGET is the name of the output
 #---------------------------------------------------------------------------------
-TARGET		:=	SwitchGameKatalog
+TARGET		:=	NeoCatalog
 BUILD		:=	build
 SOURCES		:=	source source/install
 DATA		:=	data
@@ -22,9 +22,9 @@ ROMFS		:=	romfs
 #---------------------------------------------------------------------------------
 # App metadata for NACP / NRO
 #---------------------------------------------------------------------------------
-APP_TITLE	:=	Switch-Game-Katalog
+APP_TITLE	:=	NeoCatalog
 APP_AUTHOR	:=	Daddelgreis74
-APP_VERSION	:=	2.4.3
+APP_VERSION	:=	2.5.0
 APP_ICON	:=	icon.jpg
 
 #---------------------------------------------------------------------------------

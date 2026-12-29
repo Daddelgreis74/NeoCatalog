@@ -95,13 +95,19 @@ bool loadConfig(AppConfig& out) {
     bool migratedFromLegacy = false;
     if (!root || !json_is_object(root)) {
         if (root) json_decref(root);
-        root = json_load_file("sdmc:/switch/Gamestore/config.json", 0, &err);
+        root = json_load_file("sdmc:/switch/Switch-Game-Katalog/config.json", 0, &err);
         if (root && json_is_object(root)) {
             migratedFromLegacy = true;
         } else {
             if (root) json_decref(root);
-            saveConfig(out);
-            return false;
+            root = json_load_file("sdmc:/switch/Gamestore/config.json", 0, &err);
+            if (root && json_is_object(root)) {
+                migratedFromLegacy = true;
+            } else {
+                if (root) json_decref(root);
+                saveConfig(out);
+                return false;
+            }
         }
     }
 
@@ -112,7 +118,7 @@ bool loadConfig(AppConfig& out) {
     if (json_t* v = json_object_get(root, "downloadDir"); json_is_string(v)) {
         std::string dir = json_string_value(v);
         if (!dir.empty()) {
-            if (migratedFromLegacy && dir == "sdmc:/switch/Gamestore/downloads") {
+            if (migratedFromLegacy && (dir == "sdmc:/switch/Switch-Game-Katalog/downloads" || dir == "sdmc:/switch/Gamestore/downloads")) {
                 dir = out.downloadDir;
             }
             out.downloadDir = dir;
