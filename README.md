@@ -4,91 +4,85 @@
 
 # Switch-Game-Katalog
 
-Ein moderner Dark-UI Nintendo Switch Homebrew-Client (`SwitchGameKatalog.nro`) für deinen selbstgehosteten [**switch-game-catalog**](https://github.com/Daddelgreis74/switch-game-catalog) Server.
+[![Language: English](https://img.shields.io/badge/Language-English-blue.svg)](README.md)
+[![Language: Deutsch](https://img.shields.io/badge/Language-Deutsch-grey.svg)](README.de.md)
+
+A modern Dark-UI Nintendo Switch Homebrew client (`SwitchGameKatalog.nro`) for your self-hosted [**switch-game-catalog**](https://github.com/Daddelgreis74/switch-game-catalog) server.
 
 ---
 
-## Vorschau / Screenshots
+## Preview / Screenshots
 
-| Katalog-Grid & `INSTALLIERT`-Badges | Direkte Titel-Installation (`.nsp` / `.nsz` / `.xci`) |
+| Catalog Grid & `INSTALLED` Badges | Direct Title Installation (`.nsp` / `.nsz` / `.xci`) |
 | :---: | :---: |
-| ![Katalog-Ansicht](docs/preview-catalog.png) | ![Installations-Fortschritt](docs/preview-detail.png) |
+| ![Catalog View](docs/preview-catalog.png) | ![Installation Progress](docs/preview-detail.png) |
 
-| Einstellungen & Self-Updater (`v2.1.1`) |
+| Settings & Self-Updater (`v2.1.1`) |
 | :---: |
-| ![Einstellungen](docs/preview-settings.png) |
+| ![Settings](docs/preview-settings.png) |
 
 ---
 
 ## Features
 
-- **Modernes Dark-UI (SDL2, 1280×720):** 3D-Switch-App-Icon, 4×2-Cover-Grid pro Seite, lokaler Cover-Cache und native Switch-Systemschrift.
-- **Direkte Switch-Installation (`.nsp`, `.nsz`, `.xci`):** Streamt Spiele, Updates und DLCs per HTTP-Range-Requests direkt in Horizon OS (`NCM` + `NS` + `ES` + `FS`) auf **SD-Karte** oder **NAND**, sodass sie sofort im **HOME-Menü** erscheinen — ohne Zwischenkopie auf der SD-Karte und ohne 4-GB-FAT32-Limit! Inklusive on-the-fly `.nsz`-Dekomprimierung (Zstd + AES-CTR), Ticket-Import (`.tik`/`.cert`) und `.xci`-`secure`-Partition. Mit `Y` kann weiterhin jede Datei als Rohdatei auf die SD-Karte heruntergeladen werden.
-- **Installations-Status (`INSTALLIERT` / `INST`):** Zeigt direkt im Katalog-Grid und in den Spieldetails (inkl. pro Base-, Update- oder DLC-Datei), welche Titel bereits auf der Switch installiert sind.
-- **Katalog-Browsing, Filter & Sortierung:** Suche über die native Switch-Bildschirmtastatur (`Y`), Kategorie- & Sprachfilter mit Tabs (`X`, Tab-Wechsel mit `L`/`R`), Sortier-Menü wie im Web-Katalog (`ZR`: Veröffentlichungsdatum, Alphabetisch A-Z, Dateigröße, Bewertung + Aufsteigend/Absteigend) und Seitenwechsel (`L` / `R`).
-- **Einstellungen & In-App Self-Update (`-`):** Server-URL (bereinigt automatisch `/de` oder `/en` am Ende), Installationsziel (`sd` / `nand` / `download`), Download-Ordner, Sprache (`DE` / `EN`), SSL-Prüfung, Verbindungstest, Cover-Cache-Verwaltung sowie **direktes App-Update über GitHub Releases** (`Nach App-Update suchen`).
+- **Modern Dark UI (SDL2, 1280×720):** 3D Switch app icon, 4×2 cover grid per page, local cover cache, and native Switch system font.
+- **Direct Switch Installation (`.nsp`, `.nsz`, `.xci`):** Streams games, updates, and DLCs via HTTP Range requests directly into Horizon OS (`NCM` + `NS` + `ES` + `FS`) to **SD Card** or **NAND**, so they appear immediately in the **HOME Menu** — with no temporary SD card copy and no 4 GB FAT32 limit! Includes on-the-fly `.nsz` decompression (Zstd + AES-CTR), ticket import (`.tik`/`.cert`), and `.xci` `secure` partition support. Press `Y` anytime to download the raw file to your SD card instead.
+- **Installation Status (`INSTALLED` / `INST`):** Shows directly in the catalog grid and game details (per Base, Update, or DLC file) which titles are already installed on your Switch.
+- **Catalog Browsing, Filtering & Sorting:** Search via the native Switch on-screen keyboard (`Y`), Category & Language filters with tabs (`X`, switch tabs with `L`/`R`), Sort menu matching the web catalog (`ZR`: Release Date, Alphabetical A-Z, File Size, Rating + Ascending/Descending), and page navigation (`L` / `R`).
+- **Settings & In-App Self-Update (`-`):** Server URL (automatically strips trailing `/de` or `/en`), install target (`sd` / `nand` / `download`), download folder, language (`EN` / `DE`), SSL verification, connection test, cover cache management, and **direct app updates via GitHub Releases** (`Check for App Update`).
 
 ---
 
-## Installation auf der Switch
+## Installation on Switch
 
-1. Lade **`SwitchGameKatalog.nro`** aus den [GitHub Releases](../../releases) (oder aus den GitHub Actions Artifacts) herunter.
-2. Kopiere die Datei auf deine Switch-SD-Karte nach:
+1. Download **`SwitchGameKatalog.nro`** from [GitHub Releases](../../releases) (or from the GitHub Actions workflow artifacts).
+2. Copy the file to your Switch SD card at:
    ```text
    sdmc:/switch/Switch-Game-Katalog/SwitchGameKatalog.nro
    ```
-3. Starte den **Homebrew Launcher** und öffne **Switch-Game-Katalog**.
-4. Drücke `-` (Minus), um deine **Server-URL** einzutragen (z. B. `http://192.168.178.100:30480`), teste die Verbindung und speichere.
+3. Launch the **Homebrew Launcher** and open **Switch-Game-Katalog**.
+4. Press `-` (Minus) to enter your **Server URL** (e.g. `http://192.168.178.100:30480`), test the connection, and save.
 
 ---
 
-## Steuerung
+## Controls
 
-| Taste | Katalog | Detailansicht | Einstellungen |
+| Button | Catalog | Detail View | Settings |
 | :--- | :--- | :--- | :--- |
-| **Steuerkreuz / Stick** | Spiel auswählen | Datei auswählen | Option auswählen |
-| **A** | Spieldetails öffnen | Ausgewählte Datei installieren (`.nsp`/`.nsz`/`.xci`) | Bearbeiten / Ausführen |
-| **B** | — | Zurück zum Katalog | Abbrechen / Zurück |
-| **Y** | Suche (Switch-Tastatur) | Datei nur auf SD-Karte herunterladen | — |
-| **X** | Filter-Menü (Kategorien & Sprachen) | — | — |
-| **L / R** | Vorherige / Nächste Seite | — | — |
-| **ZR** | Sortier-Menü (Datum / A-Z / Größe / Bewertung + Asc/Desc) | — | — |
-| **ZL** | Filter zurücksetzen / Neu laden | — | — |
-| **- (Minus)** | Einstellungen öffnen | — | — |
-| **+ (Plus)** | App beenden | App beenden | App beenden |
+| **D-Pad / Stick** | Select game | Select file | Select option |
+| **A** | Open game details | Install selected file (`.nsp`/`.nsz`/`.xci`) | Edit / Execute |
+| **B** | — | Back to catalog | Cancel / Back |
+| **Y** | Search (Switch keyboard) | Download raw file to SD card only | — |
+| **X** | Filter menu (Categories & Languages) | — | — |
+| **L / R** | Previous / Next page | — | — |
+| **ZR** | Sort menu (Date / A-Z / Size / Rating + Asc/Desc) | — | — |
+| **ZL** | Reset filters / Reload | — | — |
+| **- (Minus)** | Open settings | — | — |
+| **+ (Plus)** | Exit app | Exit app | Exit app |
 
 ---
 
-## Konfiguration (`sdmc:/switch/Switch-Game-Katalog/config.json`)
+## Configuration (`sdmc:/switch/Switch-Game-Katalog/config.json`)
 
-Beim ersten Start wird automatisch eine Konfigurationsdatei angelegt:
+A default configuration file is created automatically on first launch:
 
 ```json
 {
   "serverUrl": "http://192.168.178.xxx:30480",
   "downloadDir": "sdmc:/switch/Switch-Game-Katalog/downloads",
-  "language": "de",
+  "language": "en",
   "installTarget": "sd",
   "verifySsl": false
 }
 ```
 
-> **Hinweis zu FAT32-SD-Karten:** Die **direkte Titel-Installation (`sd` / `nand`)** umgeht das 4-GB-FAT32-Limit automatisch. Nur beim reinen Rohdatei-Download (`Y` oder `installTarget: "download"`) gilt bei FAT32 weiterhin das 4-GB-Dateilimit.
+> **Note on FAT32 SD Cards:** **Direct title installation (`sd` / `nand`)** automatically bypasses the 4 GB FAT32 file size limit. The 4 GB limit only applies when downloading raw files (`Y` or `installTarget: "download"`) to a FAT32 SD card.
 
 ---
 
 ## Build via GitHub Actions
 
-Das Repository baut `SwitchGameKatalog.nro` automatisch in der Cloud über [`.github/workflows/build-nro.yml`](.github/workflows/build-nro.yml) im offiziellen `devkitpro/devkita64:latest`-Container:
+The repository automatically builds `SwitchGameKatalog.nro` in the cloud via [`.github/workflows/build-nro.yml`](.github/workflows/build-nro.yml) using the official `devkitpro/devkita64:latest` container:
 
-- **Bei jedem Push/PR auf `main`/`master`:** Baut `SwitchGameKatalog.nro` und lädt es als Workflow-Artifact (`SwitchGameKatalog`) hoch.
-- **Bei einem Release-Tag (`v*`, z. B. `v2.1.1`):** Veröffentlicht automatisch ein GitHub Release mit `SwitchGameKatalog.nro` als Download.
-
----
-
-## English Overview
-
-**Switch-Game-Katalog** (`SwitchGameKatalog.nro`) is a native Nintendo Switch Homebrew client for **[switch-game-catalog](https://github.com/Daddelgreis74/switch-game-catalog)**:
-- **Direct HTTP Title Installation (`.nsp`, `.nsz`, `.xci`)** to SD Card or NAND via Horizon OS (`NCM`/`NS`/`ES`/`FS`), with on-the-fly Zstd + AES-CTR `.nsz` decompression and no 4 GB FAT32 limit.
-- **Installed Badges:** Shows `INSTALLED` in the catalog grid and per-file `INST` badges in the detail view.
-- **Catalog Filtering & Sorting:** Software keyboard search (`Y`), Categories/Languages tabs (`X`), Sort modal (`ZR`), and in-app GitHub Releases self-updater (`-`).
+- **On every push/PR to `main`/`master`:** Builds `SwitchGameKatalog.nro` and uploads it as a workflow artifact (`SwitchGameKatalog`).
+- **On a release tag (`v*`, e.g. `v2.4.3`):** Automatically publishes a GitHub Release with `SwitchGameKatalog.nro` attached.
