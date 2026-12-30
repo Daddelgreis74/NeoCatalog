@@ -123,6 +123,7 @@ private:
     int selectedSetting_ = 0;
     std::string settingsBanner_;
     bool settingsBannerOk_ = true;
+    std::string linkedUser_;
     bool showUpdateModal_ = false;
     UpdateInfo updateInfo_;
     bool isSelfUpdateDownload_ = false;

@@ -1,9 +1,12 @@
 #include "config.hpp"
 
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <dirent.h>
 #include <jansson.h>
+#include <switch.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -86,6 +89,29 @@ std::string normalizeServerUrl(const std::string& url) {
     return s;
 }
 
+std::string detectSwitchSerial() {
+    SetSysSerialNumber serial{};
+    Result rc = setsysInitialize();
+    if (R_FAILED(rc)) {
+        return "";
+    }
+    rc = setsysGetSerialNumber(&serial);
+    setsysExit();
+    if (R_FAILED(rc)) {
+        return "";
+    }
+    size_t len = strnlen(serial.number, sizeof(serial.number));
+    std::string out;
+    out.reserve(len);
+    for (size_t i = 0; i < len; ++i) {
+        unsigned char ch = static_cast<unsigned char>(serial.number[i]);
+        if (std::isalnum(ch)) {
+            out.push_back(static_cast<char>(std::toupper(ch)));
+        }
+    }
+    return (out.size() >= 8) ? out : "";
+}
+
 bool loadConfig(AppConfig& out) {
     ensureDirRecursive(APP_BASE_DIR);
     ensureDirRecursive(APP_CACHE_DIR);
@@ -105,6 +131,7 @@ bool loadConfig(AppConfig& out) {
                 migratedFromLegacy = true;
             } else {
                 if (root) json_decref(root);
+                out.consoleSerial = detectSwitchSerial();
                 saveConfig(out);
                 return false;
             }
@@ -135,9 +162,18 @@ bool loadConfig(AppConfig& out) {
     if (json_t* v = json_object_get(root, "verifySsl"); json_is_boolean(v)) {
         out.verifySsl = json_boolean_value(v);
     }
+    if (json_t* v = json_object_get(root, "consoleSerial"); json_is_string(v)) {
+        out.consoleSerial = json_string_value(v);
+    }
+
+    bool serialDetected = false;
+    if (out.consoleSerial.empty()) {
+        out.consoleSerial = detectSwitchSerial();
+        serialDetected = !out.consoleSerial.empty();
+    }
 
     json_decref(root);
-    if (migratedFromLegacy) {
+    if (migratedFromLegacy || serialDetected) {
         saveConfig(out);
     }
     return true;
@@ -152,6 +188,9 @@ bool saveConfig(const AppConfig& cfg) {
     json_object_set_new(root, "language", json_string(cfg.language.c_str()));
     json_object_set_new(root, "installTarget", json_string(cfg.installTarget.c_str()));
     json_object_set_new(root, "verifySsl", json_boolean(cfg.verifySsl));
+    if (!cfg.consoleSerial.empty()) {
+        json_object_set_new(root, "consoleSerial", json_string(cfg.consoleSerial.c_str()));
+    }
 
     int res = json_dump_file(root, APP_CONFIG_PATH, JSON_INDENT(2));
     json_decref(root);

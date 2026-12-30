@@ -781,6 +781,15 @@ void AppUI::handleCatalogInput(u64 kDown, u64 dirPress) {
         editCfg_ = cfg_;
         selectedSetting_ = 0;
         settingsBanner_.clear();
+        linkedUser_.clear();
+        if (!editCfg_.consoleSerial.empty()) {
+            bool isLinked = false;
+            std::string uname;
+            std::string statusErr;
+            if (ApiClient::fetchConsoleStatus(editCfg_, isLinked, uname, statusErr) && isLinked) {
+                linkedUser_ = uname;
+            }
+        }
         screen_ = Screen::Settings;
     }
 }
@@ -887,7 +896,7 @@ void AppUI::handleDetailInput(u64 kDown, u64 dirPress) {
 }
 
 void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
-    constexpr int NUM_ROWS = 10;
+    constexpr int NUM_ROWS = 11;
     if (dirPress & HidNpadButton_AnyDown) {
         selectedSetting_ = (selectedSetting_ + 1) % NUM_ROWS;
     } else if (dirPress & HidNpadButton_AnyUp) {
@@ -928,18 +937,53 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 editCfg_.verifySsl = !editCfg_.verifySsl;
                 break;
             case 5: {
+                if (editCfg_.consoleSerial.empty()) {
+                    editCfg_.consoleSerial = detectSwitchSerial();
+                }
+                if (editCfg_.consoleSerial.empty()) {
+                    settingsBannerOk_ = false;
+                    settingsBanner_ = tr("Switch-Seriennummer konnte nicht gelesen werden.", "Could not read Switch serial number.");
+                    break;
+                }
+                std::string code;
+                if (showKeyboard(tr("6-stelligen Kopplungscode eingeben", "Enter 6-digit pairing code"), "", code, 16)) {
+                    std::string username;
+                    std::string err;
+                    if (ApiClient::pairConsole(editCfg_, code, username, err)) {
+                        linkedUser_ = username;
+                        cfg_ = editCfg_;
+                        saveConfig(cfg_);
+                        settingsBannerOk_ = true;
+                        settingsBanner_ = std::string(tr("Konsole verbunden als: ", "Console linked as: ")) + username;
+                    } else {
+                        settingsBannerOk_ = false;
+                        settingsBanner_ = std::string(tr("Kopplung fehlgeschlagen: ", "Pairing failed: ")) + err;
+                    }
+                }
+                break;
+            }
+            case 6: {
                 int totalGames = 0;
                 std::string err;
                 if (ApiClient::testConnection(editCfg_, totalGames, err)) {
                     settingsBannerOk_ = true;
                     settingsBanner_ = std::string(tr("Verbunden! Spiele im Katalog: ", "Connected! Games in catalog: ")) + std::to_string(totalGames);
+                    bool isLinked = false;
+                    std::string uname;
+                    std::string statusErr;
+                    if (!editCfg_.consoleSerial.empty() && ApiClient::fetchConsoleStatus(editCfg_, isLinked, uname, statusErr) && isLinked && !uname.empty()) {
+                        linkedUser_ = uname;
+                        settingsBanner_ += "  •  " + uname;
+                    } else {
+                        linkedUser_.clear();
+                    }
                 } else {
                     settingsBannerOk_ = false;
                     settingsBanner_ = std::string(tr("Fehler: ", "Error: ")) + err;
                 }
                 break;
             }
-            case 6: {
+            case 7: {
                 settingsBannerOk_ = true;
                 settingsBanner_ = tr("Suche nach Updates auf GitHub...", "Checking GitHub for updates...");
                 render();
@@ -958,16 +1002,16 @@ void AppUI::handleSettingsInput(u64 kDown, u64 dirPress) {
                 }
                 break;
             }
-            case 7:
+            case 8:
                 openFileManager();
                 break;
-            case 8:
+            case 9:
                 clearCoverCache();
                 clearTextureCache();
                 settingsBannerOk_ = true;
                 settingsBanner_ = tr("Cover-Cache geleert.", "Cover cache cleared.");
                 break;
-            case 9:
+            case 10:
                 cfg_ = editCfg_;
                 saveConfig(cfg_);
                 screen_ = Screen::Catalog;
@@ -1675,6 +1719,12 @@ void AppUI::renderSettings() {
     if (editCfg_.installTarget == "nand") targetVal = tr("NAND (Installieren)", "NAND (Install)");
     else if (editCfg_.installTarget == "download") targetVal = tr("Nur herunterladen", "Download only");
 
+    std::string consoleVal = editCfg_.consoleSerial.empty()
+        ? tr("Nicht erkannt  ([A] Code)", "Not detected  ([A] Code)")
+        : (linkedUser_.empty()
+            ? (editCfg_.consoleSerial + tr("  ([A] Code eingeben)", "  ([A] Enter code)"))
+            : (linkedUser_ + " (" + editCfg_.consoleSerial + ")"));
+
     struct Row {
         std::string label;
         std::string value;
@@ -1685,6 +1735,7 @@ void AppUI::renderSettings() {
         {tr("Download-Ordner", "Download Directory"), editCfg_.downloadDir},
         {tr("Sprache", "Language"), (editCfg_.language == "de") ? "Deutsch (de)" : "English (en)"},
         {tr("SSL-Zertifikat prüfen", "Verify SSL Certificate"), editCfg_.verifySsl ? tr("Ein", "On") : tr("Aus", "Off")},
+        {tr("Konsole verknüpfen", "Link Console"), consoleVal},
         {tr("Verbindung testen", "Test Connection"), tr("Drücke [A] zum Testen", "Press [A] to test")},
         {tr("Nach App-Update suchen", "Check for App Update"), std::string("v") + APP_VERSION_STR + tr("  ([A] prüfen)", "  ([A] check)")},
         {tr("Datei-Manager öffnen", "Open File Manager"), "sdmc:/"},
@@ -1693,12 +1744,12 @@ void AppUI::renderSettings() {
     };
 
     for (size_t i = 0; i < rows.size(); ++i) {
-        int ry = 76 + static_cast<int>(i) * 48;
+        int ry = 72 + static_cast<int>(i) * 44;
         bool sel = (static_cast<int>(i) == selectedSetting_);
-        drawRect(sx, ry, sw, 42, sel ? COL_SURFACE_ALT : COL_SURFACE);
-        drawRectOutline(sx, ry, sw, 42, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
-        drawText(fontBody_, rows[i].label, sx + 24, ry + 10, COL_TEXT);
-        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 10, sel ? COL_ACCENT : COL_MUTED);
+        drawRect(sx, ry, sw, 38, sel ? COL_SURFACE_ALT : COL_SURFACE);
+        drawRectOutline(sx, ry, sw, 38, sel ? COL_ACCENT : COL_BORDER, sel ? 2 : 1);
+        drawText(fontBody_, rows[i].label, sx + 24, ry + 8, COL_TEXT);
+        drawText(fontBody_, truncateText(fontBody_, rows[i].value, 540), sx + 420, ry + 8, sel ? COL_ACCENT : COL_MUTED);
     }
 
     if (!settingsBanner_.empty()) {

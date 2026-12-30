@@ -30,6 +30,7 @@ private:
     AppConfig cfg_;
     std::string url_;
     CURL* curl_ = nullptr;
+    curl_slist* headers_ = nullptr;
 
     bool ensureCurl(std::string& errOut);
 };

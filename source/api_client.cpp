@@ -75,12 +75,32 @@ void configureCommonCurl(CURL* curl, const AppConfig& cfg, long timeoutSec) {
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NeoCatalog/2.5.0 (Nintendo Switch)");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "NeoCatalog/2.6.0 (Nintendo Switch)");
     if (!cfg.verifySsl) {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     }
 }
+
+struct CurlHeaderList {
+    curl_slist* list = nullptr;
+    ~CurlHeaderList() {
+        if (list) curl_slist_free_all(list);
+    }
+    void add(const std::string& header) {
+        list = curl_slist_append(list, header.c_str());
+    }
+    void addSerial(const AppConfig& cfg) {
+        if (!cfg.consoleSerial.empty()) {
+            add("X-Switch-Serial: " + cfg.consoleSerial);
+        }
+    }
+    void apply(CURL* curl) const {
+        if (list) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+        }
+    }
+};
 
 std::string urlEncode(CURL* curl, const std::string& value) {
     char* esc = curl_easy_escape(curl, value.c_str(), static_cast<int>(value.size()));
@@ -99,7 +119,10 @@ bool httpGetString(const AppConfig& cfg, const std::string& url, std::string& bo
 
     bodyOut.clear();
     char errBuf[CURL_ERROR_SIZE] = {0};
+    CurlHeaderList headers;
+    headers.addSerial(cfg);
     configureCommonCurl(curl, cfg, timeoutSec);
+    headers.apply(curl);
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToStringCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &bodyOut);
@@ -410,7 +433,10 @@ std::string ApiClient::downloadCoverToCache(
     }
 
     FileWriteContext wctx{fp, false, 0};
+    CurlHeaderList headers;
+    headers.addSerial(cfg);
     configureCommonCurl(curl, cfg, 15L);
+    headers.apply(curl);
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToFileCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &wctx);
@@ -491,7 +517,10 @@ bool ApiClient::downloadGameFile(
     pctx.cancelFlag = &cancelFlag;
     pctx.lastUpdate = std::chrono::steady_clock::now();
 
+    CurlHeaderList headers;
+    headers.addSerial(cfg);
     configureCommonCurl(curl, cfg, 0L); // no total timeout for large game files
+    headers.apply(curl);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
@@ -564,6 +593,124 @@ bool ApiClient::downloadGameFile(
     state.success = true;
     if (state.totalBytes > 0) {
         state.downloadedBytes = state.totalBytes;
+    }
+    return true;
+}
+
+bool ApiClient::fetchConsoleStatus(
+    const AppConfig& cfg,
+    bool& linkedOut,
+    std::string& usernameOut,
+    std::string& errorOut
+) {
+    linkedOut = false;
+    usernameOut.clear();
+    if (cfg.consoleSerial.empty()) {
+        errorOut = "Console serial unavailable";
+        return false;
+    }
+
+    std::string body;
+    long httpCode = 0;
+    if (!httpGetString(cfg, cfg.serverUrl + "/api/console/status", body, httpCode, errorOut, 10L)) {
+        return false;
+    }
+
+    json_error_t jerr;
+    json_t* root = json_loads(body.c_str(), 0, &jerr);
+    if (!root || !json_is_object(root)) {
+        if (root) json_decref(root);
+        errorOut = "Invalid server JSON";
+        return false;
+    }
+
+    linkedOut = json_is_true(json_object_get(root, "linked"));
+    if (json_t* u = json_object_get(root, "user"); json_is_object(u)) {
+        usernameOut = jsonStr(u, "username");
+    }
+    json_decref(root);
+    return true;
+}
+
+bool ApiClient::pairConsole(
+    const AppConfig& cfg,
+    const std::string& pairingCode,
+    std::string& usernameOut,
+    std::string& errorOut
+) {
+    usernameOut.clear();
+    if (cfg.consoleSerial.empty()) {
+        errorOut = "Console serial could not be read";
+        return false;
+    }
+    if (pairingCode.empty()) {
+        errorOut = "Pairing code is required";
+        return false;
+    }
+
+    json_t* payload = json_object();
+    json_object_set_new(payload, "code", json_string(pairingCode.c_str()));
+    json_object_set_new(payload, "serial", json_string(cfg.consoleSerial.c_str()));
+    json_object_set_new(payload, "label", json_string("Nintendo Switch"));
+    char* dumped = json_dumps(payload, JSON_COMPACT);
+    json_decref(payload);
+    if (!dumped) {
+        errorOut = "Failed to serialize JSON";
+        return false;
+    }
+    std::string bodyStr(dumped);
+    std::free(dumped);
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        errorOut = "curl_easy_init failed";
+        return false;
+    }
+
+    std::string respBody;
+    char errBuf[CURL_ERROR_SIZE] = {0};
+    CurlHeaderList headers;
+    headers.add("Content-Type: application/json");
+    headers.addSerial(cfg);
+
+    configureCommonCurl(curl, cfg, 15L);
+    headers.apply(curl);
+    std::string url = cfg.serverUrl + "/api/console/pair";
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, bodyStr.c_str());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(bodyStr.size()));
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToStringCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &respBody);
+    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_cleanup(curl);
+
+    if (res != CURLE_OK) {
+        errorOut = (errBuf[0] != '\0') ? errBuf : curl_easy_strerror(res);
+        return false;
+    }
+
+    json_error_t jerr;
+    json_t* root = json_loads(respBody.c_str(), 0, &jerr);
+    if (httpCode < 200 || httpCode >= 300) {
+        if (root && json_is_object(root)) {
+            std::string serverErr = jsonStr(root, "error");
+            if (!serverErr.empty()) errorOut = serverErr;
+        }
+        if (errorOut.empty()) errorOut = "HTTP " + std::to_string(httpCode);
+        if (root) json_decref(root);
+        return false;
+    }
+
+    if (root && json_is_object(root)) {
+        if (json_t* u = json_object_get(root, "user"); json_is_object(u)) {
+            usernameOut = jsonStr(u, "username");
+        }
+        json_decref(root);
     }
     return true;
 }
@@ -792,6 +939,124 @@ bool ApiClient::downloadSelfUpdate(
     state.success = true;
     if (state.totalBytes > 0) {
         state.downloadedBytes = state.totalBytes;
+    }
+    return true;
+}
+
+bool ApiClient::fetchConsoleStatus(
+    const AppConfig& cfg,
+    bool& linkedOut,
+    std::string& usernameOut,
+    std::string& errorOut
+) {
+    linkedOut = false;
+    usernameOut.clear();
+    if (cfg.consoleSerial.empty()) {
+        errorOut = "Console serial unavailable";
+        return false;
+    }
+
+    std::string body;
+    long httpCode = 0;
+    if (!httpGetString(cfg, cfg.serverUrl + "/api/console/status", body, httpCode, errorOut, 10L)) {
+        return false;
+    }
+
+    json_error_t jerr;
+    json_t* root = json_loads(body.c_str(), 0, &jerr);
+    if (!root || !json_is_object(root)) {
+        if (root) json_decref(root);
+        errorOut = "Invalid server JSON";
+        return false;
+    }
+
+    linkedOut = json_is_true(json_object_get(root, "linked"));
+    if (json_t* u = json_object_get(root, "user"); json_is_object(u)) {
+        usernameOut = jsonStr(u, "username");
+    }
+    json_decref(root);
+    return true;
+}
+
+bool ApiClient::pairConsole(
+    const AppConfig& cfg,
+    const std::string& pairingCode,
+    std::string& usernameOut,
+    std::string& errorOut
+) {
+    usernameOut.clear();
+    if (cfg.consoleSerial.empty()) {
+        errorOut = "Console serial could not be read";
+        return false;
+    }
+    if (pairingCode.empty()) {
+        errorOut = "Pairing code is required";
+        return false;
+    }
+
+    json_t* payload = json_object();
+    json_object_set_new(payload, "code", json_string(pairingCode.c_str()));
+    json_object_set_new(payload, "serial", json_string(cfg.consoleSerial.c_str()));
+    json_object_set_new(payload, "label", json_string("Nintendo Switch"));
+    char* dumped = json_dumps(payload, JSON_COMPACT);
+    json_decref(payload);
+    if (!dumped) {
+        errorOut = "Failed to serialize JSON";
+        return false;
+    }
+    std::string bodyStr(dumped);
+    std::free(dumped);
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        errorOut = "curl_easy_init failed";
+        return false;
+    }
+
+    std::string respBody;
+    char errBuf[CURL_ERROR_SIZE] = {0};
+    CurlHeaderList headers;
+    headers.add("Content-Type: application/json");
+    headers.addSerial(cfg);
+
+    configureCommonCurl(curl, cfg, 15L);
+    headers.apply(curl);
+    std::string url = cfg.serverUrl + "/api/console/pair";
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, bodyStr.c_str());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(bodyStr.size()));
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToStringCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &respBody);
+    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_cleanup(curl);
+
+    if (res != CURLE_OK) {
+        errorOut = (errBuf[0] != '\0') ? errBuf : curl_easy_strerror(res);
+        return false;
+    }
+
+    json_error_t jerr;
+    json_t* root = json_loads(respBody.c_str(), 0, &jerr);
+    if (httpCode < 200 || httpCode >= 300) {
+        if (root && json_is_object(root)) {
+            std::string serverErr = jsonStr(root, "error");
+            if (!serverErr.empty()) errorOut = serverErr;
+        }
+        if (errorOut.empty()) errorOut = "HTTP " + std::to_string(httpCode);
+        if (root) json_decref(root);
+        return false;
+    }
+
+    if (root && json_is_object(root)) {
+        if (json_t* u = json_object_get(root, "user"); json_is_object(u)) {
+            usernameOut = jsonStr(u, "username");
+        }
+        json_decref(root);
     }
     return true;
 }

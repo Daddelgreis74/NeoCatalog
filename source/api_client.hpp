@@ -40,6 +40,20 @@ public:
         std::string& errorOut
     );
 
+    static bool fetchConsoleStatus(
+        const AppConfig& cfg,
+        bool& linkedOut,
+        std::string& usernameOut,
+        std::string& errorOut
+    );
+
+    static bool pairConsole(
+        const AppConfig& cfg,
+        const std::string& pairingCode,
+        std::string& usernameOut,
+        std::string& errorOut
+    );
+
     static std::string downloadCoverToCache(
         const AppConfig& cfg,
         const std::string& iconRelPath,

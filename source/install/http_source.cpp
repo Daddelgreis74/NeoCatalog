@@ -51,6 +51,10 @@ HttpSource::HttpSource(const AppConfig& cfg, std::string url)
     : cfg_(cfg), url_(std::move(url)) {}
 
 HttpSource::~HttpSource() {
+    if (headers_) {
+        curl_slist_free_all(headers_);
+        headers_ = nullptr;
+    }
     if (curl_) {
         curl_easy_cleanup(curl_);
         curl_ = nullptr;
@@ -68,13 +72,25 @@ bool HttpSource::ensureCurl(std::string& errOut) {
         curl_easy_reset(curl_);
     }
 
+    if (headers_) {
+        curl_slist_free_all(headers_);
+        headers_ = nullptr;
+    }
+    if (!cfg_.consoleSerial.empty()) {
+        std::string h = "X-Switch-Serial: " + cfg_.consoleSerial;
+        headers_ = curl_slist_append(headers_, h.c_str());
+    }
+
     curl_easy_setopt(curl_, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl_, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl_, CURLOPT_LOW_SPEED_TIME, 30L);
-    curl_easy_setopt(curl_, CURLOPT_USERAGENT, "NeoCatalog/2.5.0 (Nintendo Switch)");
+    curl_easy_setopt(curl_, CURLOPT_USERAGENT, "NeoCatalog/2.6.0 (Nintendo Switch)");
     curl_easy_setopt(curl_, CURLOPT_URL, url_.c_str());
+    if (headers_) {
+        curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, headers_);
+    }
     if (!cfg_.verifySsl) {
         curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYHOST, 0L);
